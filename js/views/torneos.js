@@ -10,11 +10,11 @@ export function renderTorneos(){
     const inscritos = state.athletes.filter(a=>a.torneos.some(at=>at.torneoId===t.id));
     const team = computeTorneoTeamStats(t, state.staffYear);
     const totalJuegos = (t.juegos||[]).length;
-    return `<button class="torneo-card tor-btn" data-torcard="${t.id}">
+    return `<button class="torneo-card tor-btn" data-torcard="${escapeHtml(t.id)}">
       <div class="head">
         <div>
           <div class="tname dia-title">${escapeHtml(t.nombre)}</div>
-          <div class="tmeta"><span>${ic.cal} ${t.fecha}</span><span>Categoría ${t.categoria}</span></div>
+          <div class="tmeta"><span>${ic.cal} ${escapeHtml(t.fecha)}</span><span>Categoría ${escapeHtml(t.categoria)}</span></div>
         </div>
         ${badge(inscritos.length+" inscritos", inscritos.length?"good":"bad")}
       </div>
@@ -24,7 +24,7 @@ export function renderTorneos(){
         ${statPill(ic.clipboard,"Empatados",team.empatados,"var(--orange)")}
         ${statPill(ic.x,"Perdidos",team.perdidos,"var(--red)")}
       </div>
-      <div class="tor-team-line">${ic.trophy} Goles a favor: ${team.gf} · ${ic.alert} En contra: ${team.gc} · ${ic.cal2} Juegos: ${totalJuegos}</div>
+      <div class="tor-team-line">${ic.trophy} Goles a favor: ${escapeHtml(team.gf)} · ${ic.alert} En contra: ${escapeHtml(team.gc)} · ${ic.cal2} Juegos: ${totalJuegos}</div>
     </button>`;
   }).join("");
 
@@ -46,18 +46,18 @@ export function renderTorneoDetail(){
   window.__torneoDetailData = { ganados: team.ganados, empatados: team.empatados, perdidos: team.perdidos, gf: team.gf, gc: team.gc };
 
   const juegosHtml = [...(t.juegos || [])].sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "")).map(j=>{
-    const marcador = j.estado==="jugado" ? `<span class="juego-marcador">${j.marcadorF} - ${j.marcadorC}</span>` : badge("Por jugar","warn");
+    const marcador = j.estado==="jugado" ? `<span class="juego-marcador">${escapeHtml(j.marcadorF)} - ${escapeHtml(j.marcadorC)}</span>` : badge("Por jugar","warn");
     return `<div class="juego-row">
       <div class="juego-info">
         <div class="juego-rival">${ic.shield} vs ${escapeHtml(j.rival)}</div>
-        <div class="juego-meta">${ic.cal} ${j.fecha} · ${j.estado==="jugado"?"Jugado":"Pendiente"}</div>
+        <div class="juego-meta">${ic.cal} ${escapeHtml(j.fecha)} · ${j.estado==="jugado"?"Jugado":"Pendiente"}</div>
       </div>
       ${marcador}
       <div class="juego-actions">
         <button class="btn-outline" data-game-attendance="${escapeHtml(gameAttendanceKey(t.id, j.id))}">${ic.clipboard} Asistencia</button>
-        <button class="btn-outline" data-juego-stats="${j.id}">${ic.activity} Estadísticas</button>
-        <button class="btn-icon" data-edit-juego="${j.id}" title="Editar juego">${ic.pencil}</button>
-        <button class="btn-icon red" data-del-juego="${j.id}" title="Eliminar juego">${ic.x}</button>
+        <button class="btn-outline" data-juego-stats="${escapeHtml(j.id)}">${ic.activity} Estadísticas</button>
+        <button class="btn-icon" data-edit-juego="${escapeHtml(j.id)}" title="Editar juego">${ic.pencil}</button>
+        <button class="btn-icon red" data-del-juego="${escapeHtml(j.id)}" title="Eliminar juego">${ic.x}</button>
       </div>
     </div>`;
   }).join("") || '<p class="empty-msg">Aún no hay juegos registrados. Agrega el primer juego con el botón superior.</p>';
@@ -81,7 +81,7 @@ export function renderTorneoDetail(){
         <h1 class="dia-title">${escapeHtml(t.nombre)}</h1>
         <div class="badges-row">
           ${badge(t.categoria,"neutral")}${badge(t.fecha,"neutral")}
-          <button class="btn-outline" data-torstats="${t.id}">${ic.activity} Stats del torneo</button>
+          <button class="btn-outline" data-torstats="${escapeHtml(t.id)}">${ic.activity} Stats del torneo</button>
         </div>
         ${t.descripcion ? `<p class="page-sub" style="margin:8px 0 0;">${escapeHtml(t.descripcion)}</p>` : ""}
       </div>

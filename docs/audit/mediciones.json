@@ -1,0 +1,13 @@
+{
+  "date": "2026-11-20",
+  "source": "Aggregate SELECT queries in a Neon read-only transaction; no record contents exported",
+  "siteContent_database_transfer": { "before_bytes": 16014388, "after_bytes": 399 },
+  "parent_gallery_json_in_postgresql": { "images": 41, "before_bytes": 16010055, "after_bytes": 7868 },
+  "schema_initialization_statements": { "before_per_request": 20, "after_first_request_per_instance": 20, "after_warm_request": 0 },
+  "visual_comparison": { "staff_tournament_layout_matches_baseline": true, "mobile_viewport_width": 390, "mobile_document_scroll_width": 390 },
+  "limitations": [
+    "JSON sizes use PostgreSQL text serialization, not compressed network bytes",
+    "Photos are requested separately and retain their original size and bytes",
+    "No production deployment, production write, mobile hardware timing or Core Web Vitals measurement was performed"
+  ]
+}

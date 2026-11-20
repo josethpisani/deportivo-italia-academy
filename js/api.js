@@ -3,6 +3,7 @@ import { state } from "./state.js";
 
 const API = "/api/data";
 const HEADERS = {"Content-Type":"application/json"};
+let dataLoadVersion = 0;
 
 export function setRenderCallbacks(renderFn, saveStatusFn){
   window.__render = renderFn;
@@ -15,7 +16,7 @@ function getSedeId() {
 
 async function fetchWithSede(endpoint, options = {}) {
   const sedeId = getSedeId();
-  const url = sedeId ? `${API}?sede_id=${sedeId}` : API;
+  const url = sedeId ? `${API}?sede_id=${encodeURIComponent(sedeId)}` : API;
   return fetch(url, { ...options, headers: HEADERS });
 }
 
@@ -23,37 +24,59 @@ export async function loadSedes() {
   try {
     const res = await fetch(`${API}?key=sedes`);
     const sedes = await res.json();
-    state.sedes = sedes || [];
+    if (!res.ok || !Array.isArray(sedes)) throw new Error("Invalid branch response");
+    state.sedes = sedes;
     
   } catch (e) {
     console.warn("Could not load sedes:", e);
-    state.sedes = [];
   }
 }
 
 export async function loadData(){
+  const version = ++dataLoadVersion;
+  const sedeId = getSedeId();
+  state.loaded = false;
+  state.loadError = null;
+  state.dataSedeId = null;
   try {
+    if (!sedeId) throw new Error("Selecciona una sede para cargar sus datos.");
     const res = await fetchWithSede(API);
     const d = await res.json();
 
-    if (!res.ok) throw new Error("No se pudieron cargar los datos de la sede.");
+    if (!res.ok || !d || typeof d !== "object" || Array.isArray(d) || d.error ||
+        (d.athletes !== undefined && !Array.isArray(d.athletes)) ||
+        (d.torneos !== undefined && !Array.isArray(d.torneos))) {
+      throw new Error("No se pudieron cargar los datos de la sede.");
+    }
+    if (version !== dataLoadVersion || sedeId !== getSedeId()) return;
     state.athletes = Array.isArray(d.athletes) ? d.athletes : [];
     state.torneos = Array.isArray(d.torneos) ? d.torneos : [];
     if(d.config && Object.keys(d.config).length){ state.config = d.config; }
+    state.dataSedeId = sedeId;
   }catch(e){
     console.warn("No se pudieron cargar los datos de la sede.");
-    state.athletes = await seedAthletes();
-    state.torneos = seedTorneos();
+    if (version === dataLoadVersion && sedeId === getSedeId()) {
+      state.loadError = "No se pudieron cargar los datos. Reintenta para continuar con seguridad.";
+    }
   }finally{
-    state.loaded = true;
-    if(window.__render) window.__render();
+    if (version === dataLoadVersion && sedeId === getSedeId()) {
+      state.loaded = true;
+      if(window.__render) window.__render();
+    }
   }
+}
+
+function requireLoadedSede() {
+  const sedeId = getSedeId();
+  if (!sedeId || state.loadError || state.dataSedeId !== sedeId) {
+    throw new Error("Los datos de la sede deben cargarse antes de guardar.");
+  }
+  return sedeId;
 }
 
 export async function saveAthletes(){
   try{
-    const sedeId = getSedeId();
-    if (!sedeId) throw new Error("No sede selected");
+    const sedeId = requireLoadedSede();
     
     const res = await fetch(`${API}?sede_id=${sedeId}`,{
       method:"POST",
@@ -61,15 +84,14 @@ export async function saveAthletes(){
       body:JSON.stringify({key:"athletes", value:state.athletes, sede_id: sedeId})
     });
     const d = await res.json();
-    state.saveError = !d.success;
+    state.saveError = !res.ok || !d.success;
   }catch(e){ state.saveError = true; }
   if(window.__renderStatus) window.__renderStatus();
 }
 
 export async function saveTorneos(){
   try{
-    const sedeId = getSedeId();
-    if (!sedeId) throw new Error("No sede selected");
+    const sedeId = requireLoadedSede();
     
     const res = await fetch(`${API}?sede_id=${sedeId}`,{
       method:"POST",
@@ -77,22 +99,21 @@ export async function saveTorneos(){
       body:JSON.stringify({key:"torneos", value:state.torneos, sede_id: sedeId})
     });
     const d = await res.json();
-    state.saveError = !d.success;
+    state.saveError = !res.ok || !d.success;
   }catch(e){ state.saveError = true; }
   if(window.__renderStatus) window.__renderStatus();
 }
 
 export async function saveConfig(){
   try{
-    const sedeId = getSedeId();
-    if (!sedeId) throw new Error("No sede selected");
+    const sedeId = requireLoadedSede();
     const res = await fetch(`${API}?sede_id=${encodeURIComponent(sedeId)}`,{
       method:"POST",
       headers:HEADERS,
       body:JSON.stringify({key:"config", value:state.config, sede_id:sedeId})
     });
     const d = await res.json();
-    state.saveError = !d.success;
+    state.saveError = !res.ok || !d.success;
   }catch(e){ state.saveError = true; }
   if(window.__renderStatus) window.__renderStatus();
 }
@@ -129,6 +150,9 @@ export async function loadSiteContent() {
   try {
     const res = await fetch(`${API}?key=siteContent`);
     const content = await res.json();
+    if (!res.ok || (content !== null && (typeof content !== "object" || Array.isArray(content) || content.error))) {
+      throw new Error("Invalid site content response");
+    }
     if (content) state.siteContent = { ...state.siteContent, ...content };
   } catch (e) {
     console.warn("Could not load site content");
@@ -172,7 +196,11 @@ export async function deleteGalleryItem(item) {
 }
 
 export function setCurrentSede(sede) {
+  ++dataLoadVersion;
   state.currentSede = sede;
+  state.loaded = false;
+  state.loadError = null;
+  state.dataSedeId = null;
   // Reset data when switching branches
   state.athletes = [];
   state.torneos = [];

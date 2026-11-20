@@ -71,6 +71,10 @@ function render(){
   else if(state.view==="torneos") mainContent = renderTorneos();
   else if(state.view==="torneo-detail") mainContent = renderTorneoDetail();
 
+  if (state.loadError && !['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(state.view)) {
+    mainContent = `<div class="section" role="alert"><h2 class="dia-title">No se pudieron cargar los datos</h2><p>Reintenta la carga para continuar. Los registros guardados se conservan.</p><button class="btn-primary" id="btnRetryData">Reintentar</button></div>`;
+  }
+
   // Render layout based on view type
   const isPublicView = ['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(state.view);
   const appEl = document.getElementById("app");
@@ -87,6 +91,11 @@ function render(){
   }
   
   attachEvents();
+  const retryData = document.getElementById("btnRetryData");
+  if (retryData) {
+    retryData.onclick = async () => { const pending = loadData(); render(); await pending; };
+    return;
+  }
 
   // Draw charts for admin views
   if(state.view==="home") {

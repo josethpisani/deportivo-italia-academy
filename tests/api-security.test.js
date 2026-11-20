@@ -1,0 +1,202 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createDataHandler, createDatabaseProvider } from "../api/data.js";
+import { allowRequest } from "../lib/request-security.js";
+import { apiRequest, testDatabase, PV, BR, parentPV, parentBR, staffCookie, parentCookie, testPassword } from "./helpers/database.js";
+
+let fixture;
+before(async () => { fixture = await testDatabase(); });
+after(async () => { await fixture?.db.close(); });
+const request = options => apiRequest(fixture.handler, options);
+const post = (body, cookie = staffCookie()) => request({ method: "POST", body, cookie });
+
+test("database initialization is shared across warm and concurrent requests, with retry on failure", async () => {
+  const before = fixture.statements.length;
+  const connections = await Promise.all([fixture.provider(), fixture.provider(), fixture.provider()]);
+  assert.equal(connections[0], connections[1]);
+  assert.equal(fixture.statements.length, before);
+  let tries = 0;
+  const provider = createDatabaseProvider(() => { if (++tries === 1) throw Error("test connection failure"); return fixture.sql; });
+  await assert.rejects(provider());
+  await provider();
+  assert.equal(tries, 2);
+});
+
+test("anonymous and cross-branch requests cannot read athletes, documents or administrative data", async () => {
+  for (const key of [undefined, "athletes", "torneos", "config", "registration_requests", "parent_admin", "registration_document", "admin_report"]) {
+    assert.ok([401, 403].includes((await request({ query: { key } })).code), key);
+  }
+  const own = await request({ query: { key: "athletes", sede_id: PV }, cookie: staffCookie() });
+  assert.deepEqual(own.body.map(a => a.id), ["ath-pv"]);
+  assert.equal((await request({ query: { key: "athletes", sede_id: BR }, cookie: staffCookie() })).code, 403);
+  for (const key of ["rate_limit:private", "parent_scope:private", "gallery_video:private"]) {
+    assert.equal((await request({ query: { key }, cookie: staffCookie() })).code, 404);
+  }
+});
+
+test("public site queries omit gallery inside SQL and parents see only their own branch", async () => {
+  const before = fixture.statements.length;
+  const home = await request({ query: { key: "siteContent" } });
+  assert.equal(home.code, 200);
+  assert.equal(home.body.galeria, undefined);
+  assert.ok(fixture.statements.slice(before).some(s => s.text.includes("value - 'galeria'")));
+  const admin = await request({ query: { key: "siteContent" }, cookie: staffCookie() });
+  assert.deepEqual(admin.body.galeria.map(item => item.id), ["photo-pv"]);
+  const parent = await request({ query: { key: "portal_gallery", sede_id: PV }, cookie: parentCookie() });
+  assert.equal(parent.code, 200);
+  assert.deepEqual(parent.body.map(item => item.url), ["https://example.invalid/pv.webp"]);
+  assert.equal((await request({ query: { key: "portal_gallery", sede_id: BR }, cookie: parentCookie() })).code, 403);
+});
+
+test("parent account administration stays within the signed-in branch", async () => {
+  const list = await request({ query: { key: "parent_admin" }, cookie: staffCookie() });
+  assert.deepEqual(list.body.map(p => p.id), [parentPV]);
+  assert.ok(list.body.every(p => p.links.every(l => l.sede_id === PV)));
+  assert.equal((await post({ key: "parent_admin", action: "status", id: parentBR, status: "desactivado" })).code, 404);
+  assert.equal((await post({ key: "parent_admin", action: "link", id: parentPV, athlete_id: "ath-br", sede_id: BR })).code, 403);
+  assert.equal((await post({ key: "parent_admin", action: "link", id: parentPV, athlete_id: "ath-br", sede_id: PV })).code, 404);
+  const [other] = await fixture.sql`SELECT status FROM parent_accounts WHERE id = ${parentBR}`;
+  assert.equal(other.status, "activo");
+});
+
+test("new unlinked parent accounts stay visible only in their creator branch", async () => {
+  const created = await post({ key: "parent_admin", action: "create", email: "new@example.invalid", full_name: "Nuevo representante" });
+  assert.equal(created.code, 201);
+  const id = created.body.account.id;
+  const pv = await request({ query: { key: "parent_admin" }, cookie: staffCookie() });
+  const br = await request({ query: { key: "parent_admin" }, cookie: staffCookie(BR) });
+  assert.ok(pv.body.some(p => p.id === id));
+  assert.ok(!br.body.some(p => p.id === id));
+  assert.equal((await post({ key: "parent_admin", action: "link", id, athlete_id: "ath-pv", sede_id: PV })).code, 200);
+  assert.equal((await post({ key: "parent_admin", action: "unlink", id, athlete_id: "ath-pv", sede_id: PV })).code, 200);
+  assert.ok((await request({ query: { key: "parent_admin" }, cookie: staffCookie() })).body.some(p => p.id === id));
+});
+
+test("admin and standard staff login retain roles and logout ends the session", async () => {
+  for (const sede of [PV, BR]) for (const email of ["admin", "staff"]) {
+    const login = await post({ key: "staff_auth", action: "login", email, password: testPassword, sede_id: sede }, "");
+    assert.equal(login.code, 200);
+    assert.equal(login.body.role, email);
+    const cookie = login.headers["set-cookie"].split(";")[0];
+    assert.match(login.headers["set-cookie"], /HttpOnly; Secure; SameSite=Lax/);
+    assert.equal((await post({ key: "staff_auth", action: "login", email, password: testPassword, sede_id: sede === PV ? BR : PV }, cookie)).code, 409);
+    assert.equal((await post({ key: "staff_auth", action: "logout" }, cookie)).code, 200);
+    assert.equal((await request({ cookie, query: { key: "staff_session" } })).code, 401);
+  }
+});
+
+test("password type validation and malformed cookies do not cause internal errors", async () => {
+  const bad = await post({ key: "portal", action: "login", email: "pv@example.invalid", password: { value: "invalid" } }, "");
+  assert.equal(bad.code, 400);
+  const cookie = await request({ cookie: "dia_staff_session=%zz", query: { key: "athletes" } });
+  assert.equal(cookie.code, 401);
+});
+
+test("concurrent rate limits are shared by instances and reset without touching athlete data", async () => {
+  const before = (await fixture.sql`SELECT value FROM app_data WHERE key = 'athletes'`)[0].value;
+  const responses = await Promise.all(Array.from({ length: 45 }, () => apiRequest(createDataHandler({ getDatabase: async () => fixture.sql }), {
+    method: "POST", ip: "192.0.2.44", body: { key: "staff_auth", action: "login", email: "invalid" },
+  })));
+  assert.equal(responses.filter(r => r.code === 401).length, 40);
+  assert.equal(responses.filter(r => r.code === 429).length, 5);
+  assert.ok(responses.filter(r => r.code === 429).every(r => Number(r.headers["retry-after"]) > 0));
+  await fixture.sql`UPDATE app_data SET value = jsonb_set(value, '{reset_at}', '0'::jsonb) WHERE key LIKE 'rate_limit:%'`;
+  assert.equal((await apiRequest(fixture.handler, { method: "POST", ip: "192.0.2.44", body: { key: "staff_auth", action: "login", email: "invalid" } })).code, 401);
+  assert.deepEqual((await fixture.sql`SELECT value FROM app_data WHERE key = 'athletes'`)[0].value, before);
+});
+
+test("standard staff may update attendance but cannot change payments or accounts", async () => {
+  const athlete = structuredClone(fixture.athletes[0]);
+  athlete.matricula.monto = 999;
+  athlete.asistenciaEntrenamiento["2026-11-18"] = "presente";
+  const saved = await post({ key: "athletes", sede_id: PV, value: [athlete] }, staffCookie(PV, "staff"));
+  assert.equal(saved.code, 200);
+  const rows = await request({ query: { key: "athletes" }, cookie: staffCookie() });
+  assert.equal(rows.body[0].matricula.monto, 35);
+  assert.equal(rows.body[0].asistenciaEntrenamiento["2026-11-18"], "presente");
+  assert.equal((await post({ key: "parent_admin", action: "status", id: parentPV, status: "desactivado" }, staffCookie(PV, "staff"))).code, 403);
+});
+
+test("saving payment changes preserves the other branch and remains visible to the correct parent", async () => {
+  const originalBR = (await request({ query: { key: "athletes" }, cookie: staffCookie(BR) })).body;
+  const pv = (await request({ query: { key: "athletes" }, cookie: staffCookie() })).body;
+  pv[0].uniformes = { monto: 28, estado: "pagado", fecha: "2026-11-20" };
+  assert.equal((await post({ key: "athletes", sede_id: PV, value: pv })).code, 200);
+  assert.deepEqual((await request({ query: { key: "athletes" }, cookie: staffCookie(BR) })).body, originalBR);
+  const portal = await request({ query: { key: "portal_me" }, cookie: parentCookie() });
+  assert.equal(portal.body.athletes[0].uniformes.monto, 28);
+  assert.ok(portal.body.athletes.every(a => a.sede_id === PV));
+});
+
+test("gallery uploads appear in the same branch's parent portal", async () => {
+  const result = await post({ key: "gallery", image: { tipo: "imagen", url: "data:image/png;base64,iVBORw0KGgoAAA==", categoria: "General", descripcion: "Foto de prueba" } });
+  assert.equal(result.code, 201);
+  const id = result.body.gallery[0].id;
+  const pv = await request({ query: { key: "portal_gallery", sede_id: PV }, cookie: parentCookie() });
+  const br = await request({ query: { key: "portal_gallery", sede_id: BR }, cookie: parentCookie(BR) });
+  assert.ok(pv.body.some(item => item.descripcion === "Foto de prueba"));
+  assert.ok(!br.body.some(item => item.descripcion === "Foto de prueba"));
+  const image = pv.body.find(item => item.descripcion === "Foto de prueba");
+  assert.ok(image.url.startsWith("/api/data?key=gallery_image"));
+  const query = Object.fromEntries(new URL(image.url, "http://localhost").searchParams);
+  const downloaded = await request({ query, cookie: parentCookie() });
+  assert.equal(downloaded.code, 200);
+  assert.deepEqual(downloaded.body, Buffer.from("iVBORw0KGgoAAA==", "base64"));
+  assert.equal((await request({ query, cookie: parentCookie(BR) })).code, 403);
+  assert.equal((await request({ query })).code, 403);
+  assert.equal((await request({ method: "HEAD", query, cookie: parentCookie() })).headers["content-length"], downloaded.body.length);
+  assert.equal((await post({ key: "gallery", action: "delete", id })).code, 200);
+});
+
+function registrationUpload(value, size = 64) {
+  const file = Buffer.alloc(size, 32);
+  file.write("%PDF-1.7 test fixture");
+  const header = Buffer.from(JSON.stringify({ value, athleteSize: size, representativeSize: size }));
+  const length = Buffer.alloc(4); length.writeUInt32BE(header.length);
+  return { body: Buffer.concat([length, header, file, file]), file };
+}
+
+test("registration attachments, acceptance, first activation and document downloads work together", async () => {
+  const value = { sede_id: PV, athlete_document: "TEST-000", gender: "Masculino", birth_date: "2019-01-01", address: "Dirección de prueba", school: "Colegio de prueba", shirt_size: "8", shorts_size: "8", athlete_name: "Niño Prueba", representative_name: "Representante Prueba", phone: "60000000", email: "registration@example.invalid", athlete_age: 7, category: "U8" };
+  const { body, file } = registrationUpload(value);
+  const submitted = await request({ method: "POST", query: { key: "registration_upload" }, body });
+  assert.equal(submitted.code, 201);
+  const id = submitted.body.id;
+  const accepted = await post({ key: "registration_admin", action: "accept", request_id: id });
+  assert.equal(accepted.code, 200);
+  assert.equal((await post({ key: "registration_admin", action: "accept", request_id: id })).code, 409);
+  const list = (await request({ query: { key: "parent_admin" }, cookie: staffCookie() })).body;
+  const parent = list.find(p => p.email === value.email);
+  assert.equal(parent.links.length, 1);
+  const activation = await post({ key: "parent_admin", action: "enable_first_access", id: parent.id });
+  assert.equal(activation.code, 200);
+  const credentials = { key: "portal", action: "activate", email: value.email, activation_code: activation.body.activation_token, password: testPassword };
+  assert.equal((await post(credentials, "")).code, 200);
+  assert.equal((await post(credentials, "")).code, 401);
+  const login = await post({ key: "portal", action: "login", email: value.email, password: testPassword }, "");
+  assert.equal(login.code, 200);
+  assert.equal(login.body.athletes.length, 1);
+  assert.equal(login.body.athletes[0].nombre, "Niño");
+  const document = await request({ query: { key: "registration_document", id, kind: "atleta" }, cookie: staffCookie() });
+  assert.equal(document.code, 200);
+  assert.deepEqual(document.body, file);
+  assert.match(document.headers["content-disposition"], /attachment;/);
+  assert.equal((await request({ query: { key: "registration_document", id, kind: "atleta" }, cookie: staffCookie(BR) })).code, 404);
+  assert.equal((await request({ method: "POST", query: { key: "registration_upload" }, body: registrationUpload(value, 2_000_001).body })).code, 400);
+});
+
+test("PDF and Excel reports retain valid formats and branch-scoped content", async () => {
+  for (const format of ["pdf", "xlsx"]) {
+    const result = await request({ query: { key: "admin_report", report: "uniformes", year: "2026", category: "Todos", format }, cookie: staffCookie() });
+    assert.equal(result.code, 200);
+    assert.ok(Buffer.isBuffer(result.body));
+    assert.equal(result.body.subarray(0, format === "pdf" ? 5 : 2).toString(), format === "pdf" ? "%PDF-" : "PK");
+  }
+});
+
+test("unexpected errors return a generic message instead of SQL details", async () => {
+  const broken = createDataHandler({ getDatabase: async () => { throw Error("private database and SQL details"); } });
+  const result = await apiRequest(broken);
+  assert.equal(result.code, 500);
+  assert.ok(!JSON.stringify(result.body).includes("SQL"));
+});

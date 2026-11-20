@@ -1,0 +1,44 @@
+
+> deportivo-italia-academy@1.0.0 test
+> node --test tests/*.test.js
+
+✔ database initialization is shared across warm and concurrent requests, with retry on failure (3001.7666ms)
+✔ anonymous and cross-branch requests cannot read athletes, documents or administrative data (18.738ms)
+✔ public site queries omit gallery inside SQL and parents see only their own branch (18.2316ms)
+✔ parent account administration stays within the signed-in branch (23.3062ms)
+✔ new unlinked parent accounts stay visible only in their creator branch (29.01ms)
+✔ admin and standard staff login retain roles and logout ends the session (270.2882ms)
+✔ password type validation and malformed cookies do not cause internal errors (2.5638ms)
+✔ concurrent rate limits are shared by instances and reset without touching athlete data (44.3159ms)
+✔ standard staff may update attendance but cannot change payments or accounts (10.5131ms)
+✔ saving payment changes preserves the other branch and remains visible to the correct parent (11.8389ms)
+✔ gallery uploads appear in the same branch's parent portal (24.5046ms)
+✔ registration attachments, acceptance, first activation and document downloads work together (137.4227ms)
+[API Error] request_failed
+✔ PDF and Excel reports retain valid formats and branch-scoped content (1805.195ms)
+✔ unexpected errors return a generic message instead of SQL details (2.1106ms)
+No se pudieron cargar los datos de la sede.
+Could not load sedes: Error: Invalid branch response
+    at loadSedes (file:///C:/Users/joset/OneDrive/Documentos/joseth/FUTBOL/deportivo-italia/js/api.js:27:49)
+    at async TestContext.<anonymous> (file:///C:/Users/joset/OneDrive/Documentos/joseth/FUTBOL/deportivo-italia/tests/frontend-data.test.js:58:3)
+    at async Test.run (node:internal/test_runner/test:1332:7)
+    at async Test.processPendingSubtests (node:internal/test_runner/test:911:7)
+Could not load site content
+No se pudieron cargar los datos de la sede.
+✔ connection failures retain existing records and block all replacement saves (5.8242ms)
+✔ a successful retry restores normal loading and saving (0.6387ms)
+✔ late responses from another branch cannot replace current data (0.4223ms)
+✔ invalid API responses cannot replace site, branch or athlete data (3.7076ms)
+✔ tournament labels, scores and data attributes treat markup as text (2.3707ms)
+✔ verification echoes the exact challenge only for the configured token (3.8327ms)
+✔ authenticated Instagram events are persisted before acknowledgment (7.8449ms)
+✔ rejects malformed, oversized and unconfigured deliveries (8.3176ms)
+✔ the publish directory contains only public assets and keeps their original paths (561.0565ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5818.7216

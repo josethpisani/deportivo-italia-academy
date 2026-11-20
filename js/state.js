@@ -18,6 +18,8 @@ export const state = {
   
   // App state
   loaded: false,
+  loadError: null,
+  dataSedeId: null,
   saveError: false,
   view: "public-home", // New: public home page
   academyRevealed: false,

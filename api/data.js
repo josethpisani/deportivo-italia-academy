@@ -7,6 +7,8 @@ import { galleryCategories, galleryVideoMaxBytes, galleryVideoMaxLabel } from ".
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { identityDocumentTypes, unpackRegistrationUpload } from "../lib/registration-documents.js";
 import { adminReport, reportFile } from "../lib/admin-reports.js";
+import { allowRequest } from "../lib/request-security.js";
+import { branchParentAccounts } from "../lib/parent-access.js";
 
 function hashToken(token) { return createHash("sha256").update(token).digest("hex"); }
 function hashPassword(password, salt = randomBytes(16).toString("hex")) { return `scrypt$${salt}$${scryptSync(password, salt, 64).toString("hex")}`; }
@@ -19,15 +21,32 @@ function verifyPassword(password, stored) {
 function readCookie(req, name) {
   const cookies = String(req.headers.cookie || "").split(";").map(v => v.trim());
   const found = cookies.find(v => v.startsWith(`${name}=`));
-  return found ? decodeURIComponent(found.slice(name.length + 1)) : null;
+  if (!found) return null;
+  try { return decodeURIComponent(found.slice(name.length + 1)); }
+  catch { return null; }
 }
 function setSessionCookie(res, token) { res.setHeader("Set-Cookie", `dia_parent_session=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`); }
 
-async function getDb() {
+function connectDatabase() {
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL not set. Check your environment variables.");
   }
-  const sql = neon(process.env.DATABASE_URL);
+  return neon(process.env.DATABASE_URL);
+}
+
+export function createDatabaseProvider(connect = connectDatabase) {
+  let databasePromise;
+  return function getDatabase() {
+    if (!databasePromise) databasePromise = Promise.resolve().then(() => initializeDb(connect())).catch(error => {
+      databasePromise = undefined;
+      throw error;
+    });
+    return databasePromise;
+  };
+}
+const getDb = createDatabaseProvider();
+
+async function initializeDb(sql) {
 
   // Create tables on first run (idempotent)
   await sql`
@@ -176,18 +195,21 @@ async function updateSedeRecord(sql, id, updates = {}) {
   }
 }
 
-export default async function handler(req, res) {
+export function createDataHandler({ getDatabase = getDb } = {}) {
+return async function handler(req, res) {
   // CORS
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
 
   try {
-    const sql = await getDb();
+    const sql = await getDatabase();
     const { sede_id } = req.query; // Optional: filter by branch
 
     async function getParentSession() {
@@ -196,7 +218,12 @@ export default async function handler(req, res) {
       const rows = await sql`SELECT p.*, s.expires_at FROM parent_sessions s JOIN parent_accounts p ON p.id = s.parent_id WHERE s.token_hash = ${hashToken(rawToken)} AND s.expires_at > NOW() AND p.status = 'activo' LIMIT 1`;
       return rows[0] || null;
     }
-    async function getStaffSession() {
+    let staffSessionPromise;
+    function getStaffSession() {
+      if (!staffSessionPromise) staffSessionPromise = readStaffSession();
+      return staffSessionPromise;
+    }
+    async function readStaffSession() {
       const rawToken = readCookie(req, "dia_staff_session");
       if (!rawToken) return null;
       const rows = await sql`SELECT sede_id, role FROM staff_sessions WHERE token_hash = ${hashToken(rawToken)} AND expires_at > NOW() AND role IN ('admin', 'staff') LIMIT 1`;
@@ -367,8 +394,15 @@ export default async function handler(req, res) {
       }).filter(Boolean).map(({ password_hash, ...safe }) => safe);
     }
 
-    async function getGallery() {
-      const rows = await sql`SELECT value->'galeria' AS gallery FROM app_data WHERE key = 'siteContent'`;
+    async function getGallery(sedeId) {
+      const rows = await sql`
+        SELECT COALESCE(jsonb_agg(item ORDER BY position), '[]'::jsonb) AS gallery
+        FROM app_data site
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(site.value->'galeria') = 'array' THEN site.value->'galeria' ELSE '[]'::jsonb END
+        ) WITH ORDINALITY AS entries(item, position)
+        WHERE site.key = 'siteContent' AND item->>'sede_id' = ${sedeId}
+      `;
       return Array.isArray(rows[0]?.gallery) ? rows[0].gallery : [];
     }
 
@@ -379,8 +413,20 @@ export default async function handler(req, res) {
     }
 
     async function getParentGallery(sedeId) {
-      return (await getGallery())
-        .filter(image => image?.url && image.sede_id === sedeId && image.portal_visible !== false)
+      const rows = await sql`
+        SELECT COALESCE(jsonb_agg(
+          (item - 'url') || jsonb_build_object('url', CASE WHEN item->>'url' LIKE 'data:image/%'
+            THEN '/api/data?key=gallery_image&sede_id=' || ${sedeId}::text || '&id=' || md5(item->>'url')
+            ELSE item->>'url' END) ORDER BY position
+        ), '[]'::jsonb) AS gallery
+        FROM app_data site
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(site.value->'galeria') = 'array' THEN site.value->'galeria' ELSE '[]'::jsonb END
+        ) WITH ORDINALITY AS entries(item, position)
+        WHERE site.key = 'siteContent' AND item->>'sede_id' = ${sedeId}
+          AND COALESCE(item->>'url', '') <> '' AND item->'portal_visible' IS DISTINCT FROM 'false'::jsonb
+      `;
+      return rows[0].gallery
         .map(({ url, tipo, descripcion, categoria, fecha }) => ({ url, tipo, descripcion: descripcion || '', categoria: categoria || 'General', fecha: fecha || '' }));
     }
 
@@ -399,6 +445,28 @@ export default async function handler(req, res) {
       if (!parent) return res.status(401).json({ error: "Sesión no válida" });
       if (!await parentCanViewGallery(parent, sede_id)) return res.status(403).json({ error: "No tienes acceso a la galería de esta sede." });
       return res.status(200).json(await getParentGallery(sede_id));
+    }
+
+    if (req.query.key === "gallery_image" && ["GET", "HEAD"].includes(req.method)) {
+      const { id } = req.query;
+      if (typeof sede_id !== "string" || !/^[a-f0-9]{32}$/.test(id || "")) return res.status(400).end();
+      const staff = await getStaffSession();
+      const parent = staff?.sede_id === sede_id ? null : await getParentSession();
+      if (staff?.sede_id !== sede_id && !await parentCanViewGallery(parent, sede_id)) return res.status(403).end();
+      const rows = await sql`
+        SELECT item->>'url' AS url FROM app_data site
+        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(site.value->'galeria', '[]'::jsonb)) AS item
+        WHERE site.key = 'siteContent' AND item->>'sede_id' = ${sede_id}
+          AND md5(item->>'url') = ${id}
+          AND (${staff?.sede_id === sede_id} OR item->'portal_visible' IS DISTINCT FROM 'false'::jsonb)
+        LIMIT 1
+      `;
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(rows[0]?.url || "");
+      if (!match) return res.status(404).end();
+      const bytes = Buffer.from(match[2], "base64");
+      res.setHeader("Content-Type", match[1]);
+      res.setHeader("Content-Length", bytes.length);
+      return res.status(200).end(req.method === "HEAD" ? undefined : bytes);
     }
 
     if (req.query.key === "gallery_video" && ["GET", "HEAD"].includes(req.method)) {
@@ -465,7 +533,7 @@ export default async function handler(req, res) {
           )
           DELETE FROM app_data WHERE key = ${byId ? "gallery_video:" + match : null} AND EXISTS (SELECT 1 FROM updated)
         `;
-        return res.status(200).json({ gallery: (await getGallery()).filter(item => item?.sede_id === staff.sede_id) });
+        return res.status(200).json({ gallery: await getGallery(staff.sede_id) });
       }
       const id = randomBytes(16).toString("hex");
       const isVideo = image?.tipo === "video";
@@ -508,9 +576,10 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "GET" && req.query.key === "parent_admin") {
-      if (!await isAdmin()) return res.status(403).json({ error: "Acceso de administrador requerido." });
-      const accounts = await sql`SELECT id, email, full_name, status, password_hash IS NOT NULL AS has_password, last_login_at, created_at FROM parent_accounts ORDER BY created_at DESC`;
-      const links = await sql`SELECT parent_id, athlete_id, sede_id FROM parent_athletes ORDER BY created_at`;
+      const staff = await getStaffSession();
+      if (staff?.role !== "admin") return res.status(403).json({ error: "Acceso de administrador requerido." });
+      const accounts = await branchParentAccounts(sql, staff.sede_id);
+      const links = await sql`SELECT parent_id, athlete_id, sede_id FROM parent_athletes WHERE sede_id = ${staff.sede_id} ORDER BY created_at`;
       return res.status(200).json(accounts.map(account => ({ ...account, links: links.filter(link => String(link.parent_id) === String(account.id)) })));
     }
 
@@ -518,7 +587,8 @@ export default async function handler(req, res) {
       const { action, email, password, activation_code, full_name } = req.body;
       const normalizedEmail = String(email || "").trim().toLowerCase();
       if (action === "login") {
-        if (!normalizedEmail || !password) return res.status(400).json({ error: "Correo y contraseña son obligatorios" });
+        if (!await allowRequest(sql, req, res, "parent_login")) return;
+        if (!normalizedEmail || normalizedEmail.length > 254 || typeof password !== "string" || !password || password.length > 128) return res.status(400).json({ error: "Revisa el correo y la contraseña." });
         const rows = await sql`SELECT * FROM parent_accounts WHERE LOWER(email) = ${normalizedEmail} LIMIT 1`;
         const parent = rows[0];
         if (!parent || parent.status !== "activo" || !parent.password_hash) return res.status(401).json({ error: "La cuenta no está activa o no existe" });
@@ -536,6 +606,7 @@ export default async function handler(req, res) {
         return res.status(200).json({ success: true, parent: { id: parent.id, email: parent.email, full_name: parent.full_name }, ...(await getParentPortalData(parent.id)) });
       }
       if (action === "activate") {
+        if (!await allowRequest(sql, req, res, "parent_activate")) return;
         if (!normalizedEmail || typeof activation_code !== "string" || !/^[a-f0-9]{64}$/.test(activation_code) ||
             typeof password !== "string" || password.length < 8 || password.length > 128) {
           return res.status(400).json({ error: "Usa el enlace de primer acceso y una contraseña de 8 a 128 caracteres." });
@@ -564,6 +635,7 @@ export default async function handler(req, res) {
     if (req.method === "POST" && req.body?.key === "staff_auth") {
       const { action, email, password, sede_id: staffSedeId } = req.body;
       if (action === "login") {
+        if (!await allowRequest(sql, req, res, "staff_login")) return;
         const activeSession = await getStaffSession();
         if (activeSession && activeSession.sede_id !== staffSedeId) {
           return res.status(409).json({ error: "Cierra la sesión de tu sede actual antes de entrar a otra." });
@@ -683,22 +755,51 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "POST" && req.body?.key === "parent_admin") {
-      if (!await isAdmin()) return res.status(403).json({ error: "Acceso de administrador requerido." });
+      const staff = await getStaffSession();
+      if (staff?.role !== "admin") return res.status(403).json({ error: "Acceso de administrador requerido." });
       const { action, id, email, full_name, athlete_id, sede_id: linkSedeId } = req.body;
       if (action === "create") {
         const normalizedEmail = String(email || "").trim().toLowerCase();
-        if (!normalizedEmail || !full_name) return res.status(400).json({ error: "Nombre y correo son obligatorios" });
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254 ||
+            typeof full_name !== "string" || !full_name.trim() || full_name.length > 250) {
+          return res.status(400).json({ error: "Revisa el nombre y correo del representante." });
+        }
         const existing = await sql`SELECT id FROM parent_accounts WHERE LOWER(email) = ${normalizedEmail} LIMIT 1`;
         if (existing.length) return res.status(409).json({ error: "Ya existe una cuenta con ese correo" });
-        const created = await sql`INSERT INTO parent_accounts (email, full_name, status) VALUES (${normalizedEmail}, ${String(full_name).trim()}, 'pendiente') RETURNING id, email, full_name, status, created_at`;
+        const created = await sql`
+          WITH created AS (
+            INSERT INTO parent_accounts (email, full_name, status)
+            VALUES (${normalizedEmail}, ${full_name.trim()}, 'pendiente')
+            RETURNING id, email, full_name, status, created_at
+          ), scoped AS (
+            INSERT INTO app_data (key, value)
+            SELECT 'parent_scope:' || id::text, jsonb_build_object(${staff.sede_id}::text, true) FROM created
+            RETURNING key
+          ) SELECT created.* FROM created, scoped
+        `;
         return res.status(201).json({ success: true, account: created[0] });
+      }
+      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id)) return res.status(400).json({ error: "Representante inválido." });
+      if (!(await branchParentAccounts(sql, staff.sede_id, id)).length) {
+        return res.status(404).json({ error: "Representante no encontrado en esta sede." });
+      }
+      if (["link", "unlink"].includes(action) && linkSedeId !== staff.sede_id) {
+        return res.status(403).json({ error: "Solo puedes vincular atletas de tu sede actual." });
       }
       if (action === "link") {
         if (!id || !athlete_id || !linkSedeId) return res.status(400).json({ error: "Representante, atleta y sede son obligatorios" });
+        if (typeof athlete_id !== "string" || athlete_id.length > 128) return res.status(400).end();
+        const athletes = await sql`SELECT 1 FROM app_data, jsonb_array_elements(value) AS athlete
+          WHERE key = 'athletes' AND athlete->>'id' = ${athlete_id} AND athlete->>'sede_id' = ${staff.sede_id} LIMIT 1`;
+        if (!athletes.length) return res.status(404).json({ error: "Atleta no encontrado en esta sede." });
         await sql`INSERT INTO parent_athletes (parent_id, athlete_id, sede_id) VALUES (${id}, ${athlete_id}, ${linkSedeId}) ON CONFLICT DO NOTHING`;
         return res.status(200).json({ success: true });
       }
       if (action === "unlink") {
+        // Keep the account visible in its branch after the final athlete is unlinked.
+        await sql`INSERT INTO app_data (key, value)
+          VALUES (${"parent_scope:" + id}, jsonb_build_object(${staff.sede_id}::text, true))
+          ON CONFLICT (key) DO UPDATE SET value = app_data.value || EXCLUDED.value, updated_at = NOW()`;
         await sql`DELETE FROM parent_athletes WHERE parent_id = ${id} AND athlete_id = ${athlete_id} AND sede_id = ${linkSedeId}`;
         return res.status(200).json({ success: true });
       }
@@ -797,16 +898,17 @@ export default async function handler(req, res) {
       // Regular data keys with sede filtering
       if (key) {
         if (key.startsWith("gallery_video:")) return res.status(404).end();
-        const rows = await sql`SELECT value, sede_id FROM app_data WHERE key = ${key}`;
-        if (rows.length === 0) return res.status(200).json(null);
         if (key === "siteContent") {
-          const { galeria, ...content } = rows[0].value || {};
-          res.setHeader("Cache-Control", "private, no-store");
+          // Remove the large private gallery inside PostgreSQL, before transfer.
+          const rows = await sql`SELECT value - 'galeria' AS content FROM app_data WHERE key = 'siteContent'`;
+          if (!rows.length) return res.status(200).json(null);
+          const content = rows[0].content || {};
           return res.status(200).json(staff?.role === "admin"
-            ? { ...content,
-              galeria: (Array.isArray(galeria) ? galeria : []).filter(item => item?.sede_id === staff.sede_id) }
+            ? { ...content, galeria: await getGallery(staff.sede_id) }
             : content);
         }
+        const rows = await sql`SELECT value, sede_id FROM app_data WHERE key = ${key}`;
+        if (rows.length === 0) return res.status(200).json(null);
         
         // If sede_id specified, filter the array
         if (staff) {
@@ -820,6 +922,11 @@ export default async function handler(req, res) {
 
     // ── POST ── Upsert data for a specific sede
     if (req.method === "POST") {
+      if (req.query.key === "registration_upload" || req.body?.key === "registration_requests") {
+        if (!await allowRequest(sql, req, res, "registration")) return;
+      } else if (req.body?.key === "trial_requests") {
+        if (!await allowRequest(sql, req, res, "trial")) return;
+      }
       const body = req.query.key === "registration_upload" ? unpackRegistrationUpload(req.body) : req.body;
       if (!body) return res.status(400).json({ error: "Revisa los datos y las cédulas adjuntas. El máximo es de 2 MB por archivo." });
       const { key, value, sede_id: bodySedeId } = body;
@@ -1180,7 +1287,10 @@ export default async function handler(req, res) {
 
     return res.status(405).json({ error: "Method not allowed" });
   } catch (err) {
-    console.error("[API Error]", err);
-    return res.status(500).json({ error: err.message || "Internal server error" });
+    console.error("[API Error]", typeof err.code === "string" ? err.code : "request_failed");
+    return res.status(500).json({ error: "No se pudo completar la solicitud. Intenta nuevamente." });
   }
+};
 }
+
+export default createDataHandler();

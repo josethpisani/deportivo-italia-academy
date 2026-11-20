@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Correcciones verificadas · Deportivo Italia Academy</title>
+<style>
+body{font:16px/1.55 system-ui,sans-serif;color:#15283e;background:#f4f6fa;margin:0}main{max-width:1100px;margin:auto;background:white;padding:32px}h1,h2{color:#102b51}h1{line-height:1.2}h2{margin-top:32px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #d7dfe8;padding:10px;text-align:left;vertical-align:top}th{background:#eef3f8}code{font-size:13px;overflow-wrap:anywhere}a{color:#175a9c}img{max-width:100%;height:auto;border:1px solid #d7dfe8}.notice{padding:16px;background:#eaf5ee;border-left:4px solid #19845b}.scroll{overflow:auto}figure{margin:20px 0}figcaption{font-size:14px;color:#42556b}.mobile{max-width:300px}@media(max-width:600px){main{padding:16px}}
+</style>
+<main>
+<h1>Correcciones verificadas</h1>
+<p>Deportivo Italia Academy · 20 de noviembre de 2026</p>
+<p class="notice"><strong>Preparado y probado localmente, pendiente de autorización para publicar.</strong> Rama <code>codex/security-audit-fixes</code>. Punto de restauración anterior: <code>f6cf2a2</code>. No se ha hecho push, merge ni despliegue.</p>
+<p>Se conservaron el diseño, los menús, las funciones existentes y los archivos originales. La comparación Git confirma que <code>index.html</code>, <code>css/</code>, <code>img/</code> y <code>data/</code> no tienen cambios. No se borraron ni editaron registros reales, contraseñas, tablas ni columnas. Las únicas consultas a Neon durante estas correcciones fueron de lectura; las escrituras de prueba se realizaron en PostgreSQL temporal en memoria.</p>
+
+<h2>Problemas corregidos y alcance</h2>
+<div class="scroll"><table>
+<thead><tr><th>Problema y gravedad</th><th>Ubicación y evidencia</th><th>Corrección, impacto y beneficio</th><th>Riesgo y autorización</th></tr></thead>
+<tbody>
+<tr><td><strong>Alta: archivos internos publicados como recursos estáticos.</strong></td><td><code>vercel.json</code> publicaba la raíz. Había datos iniciales de atletas y archivos de diagnóstico junto a los recursos web.</td><td>El build genera <code>dist/</code> con una lista permitida: index, CSS, JavaScript e imágenes. El test inspecciona todo el resultado y compara los bytes con las fuentes. Los originales internos permanecen en el repositorio.</td><td>La configuración completa de Vercel y sus rutas API debe comprobarse tras un despliegue autorizado. Los despliegues antiguos y el historial no se eliminan con este cambio. Implementación local autorizada; publicación pendiente.</td></tr>
+<tr><td><strong>Alta: administración de representantes sin aislamiento completo por sede.</strong></td><td><code>api/data.js</code>, <code>lib/parent-access.js</code>. Las consultas anteriores listaban todas las cuentas y vínculos.</td><td>Ahora se filtran por la sede de la sesión; se validan los vínculos y los atletas. Las cuentas nuevas sin atleta conservan su sede de creación en una clave privada de <code>app_data</code>. Desvincular al último atleta no oculta la cuenta a su sede.</td><td>Un representante con hijos en ambas sedes sigue siendo una cuenta compartida; modificar su estado afecta a esa cuenta. No se modificaron cuentas reales ni se añadieron tablas. Las consultas de control no encontraron cuentas reales sin vínculo.</td></tr>
+<tr><td><strong>Alta: fallo de carga que invocaba funciones inexistentes y podía dejar el sistema detenido.</strong></td><td><code>js/api.js</code>, <code>js/state.js</code>, <code>js/app.js</code>. Referencias anteriores a <code>seedAthletes</code> y <code>seedTorneos</code> inexistentes en ese módulo.</td><td>Se conserva el último contenido válido en memoria, se bloquea guardar hasta cargar correctamente la sede y se ofrece Reintentar. Las respuestas tardías de otra sede no pueden reemplazar los datos activos.</td><td>Cuando la API falla, la edición queda bloqueada hasta reintentar. Es la única pantalla nueva y aparece exclusivamente ante un error. El funcionamiento normal conserva la estructura anterior.</td></tr>
+<tr><td><strong>Media: inserción de marcado desde campos de torneos.</strong></td><td><code>js/views/torneos.js</code> y <code>js/render-helpers.js</code>. Pruebas con texto HTML inerte en categoría, fecha, marcador e identificadores.</td><td>Se escapan los valores y atributos afectados. Los textos legítimos mantienen su apariencia. No se ejecutaron ataques en producción.</td><td>Es una corrección de los puntos identificados, no una afirmación de ausencia absoluta de XSS en todo el sistema.</td></tr>
+<tr><td><strong>Media: abuso de accesos y formularios públicos.</strong></td><td><code>lib/request-security.js</code>, invocado desde <code>api/data.js</code>. La prueba concurrente distribuye intentos entre varias instancias del handler.</td><td>Límite compartido y atómico por acción e IP: 40 accesos/15 min, 20 activaciones/15 min, 20 inscripciones/hora y 30 solicitudes de prueba/hora. Los excesos devuelven 429 y Retry-After. La IP se almacena como hash.</td><td>Usuarios con la misma IP comparten el límite. Las nuevas IP crean claves técnicas en <code>app_data</code>; una limpieza futura de claves antiguas requerirá su propio control. No se alteran filas de atletas ni pagos.</td></tr>
+<tr><td><strong>Media: errores internos y respuestas privadas.</strong></td><td><code>api/data.js</code> y encabezados de <code>vercel.json</code>.</td><td>Validación de contraseña y cookies mal formadas; errores 500 genéricos; respuestas API privadas sin caché compartida; protección contra contenido interpretado incorrectamente, iframes y modificación de base URL.</td><td>La política CSP es limitada para conservar compatibilidad con los scripts y estilos actuales. No sustituye una CSP estricta. No se cambiaron credenciales.</td></tr>
+<tr><td><strong>Media: transferencia completa de galería y consultas repetidas.</strong></td><td><code>api/data.js</code>. Medición agregada de 41 imágenes; pruebas de autorización y conservación exacta de bytes.</td><td>La página pública excluye la galería dentro de SQL. Padres recibe metadatos y URLs privadas; cada imagen embebida se sirve por separado, con permiso de sede. El administrador recibe solo su sede. La inicialización y la sesión staff se reutilizan dentro de su ámbito.</td><td>Las imágenes siguen almacenadas en el JSON existente y mantienen su tamaño original. El panel administrativo aún puede transferir una galería pesada. No se convirtió, eliminó ni duplicó ningún original real.</td></tr>
+</tbody></table></div>
+
+<h2>Comparación de rendimiento</h2>
+<table><thead><tr><th>Medición</th><th>Antes</th><th>Después</th></tr></thead><tbody>
+<tr><td>Contenido del sitio transferido de PostgreSQL al servidor para la consulta pública</td><td>16.014.388 bytes</td><td>399 bytes; la galería se excluye antes de transferirla</td></tr>
+<tr><td>Listado JSON de galería de padres, serializado en PostgreSQL</td><td>16.010.055 bytes para 41 imágenes</td><td>7.868 bytes; reducción aproximada del 99,95 % en el listado inicial</td></tr>
+<tr><td>Sentencias de inicialización de esquema por solicitud API</td><td>20</td><td>20 una vez por instancia; 0 en las siguientes solicitudes de esa instancia</td></tr>
+<tr><td>Foto de sede Panamá Viejo por debajo del encabezado</td><td>Carga inmediata</td><td>Carga diferida y decodificación asíncrona</td></tr>
+</tbody></table>
+<p>Los tamaños JSON se midieron mediante SELECT agregado en una transacción de solo lectura y se guardan en <a href="mediciones.json">mediciones.json</a>. Son bytes de serialización PostgreSQL, no tiempos ni bytes HTTP comprimidos. La API pública ya retiraba la galería antes de responder al navegador; su mejora de 16 MB a 399 bytes corresponde a la transferencia <em>base de datos → servidor</em>. En padres las fotos se solicitan después de recibir el listado ligero y siguen pesando lo mismo individualmente. No se midieron LCP, Lighthouse ni tiempos de dispositivos físicos y no se garantiza un porcentaje de mejora de tiempo total.</p>
+
+<h2>Pruebas realizadas</h2>
+<p><strong>23 pruebas automáticas aprobadas, 0 fallos.</strong> <code>npm test</code> incluye compilación y revisión de todos los archivos públicos. <strong>43 archivos JavaScript</strong> pasaron la comprobación de sintaxis. <code>git diff --check</code> pasó. <a href="pruebas-locales.txt">Salida de las pruebas</a>.</p>
+<ul>
+<li>Ingreso y cierre de sesión de admin y staff en ambas sedes; rechazo de cambio de sede sin cerrar sesión.</li>
+<li>Bloqueo de consultas anónimas, permisos administrativos y acceso cruzado entre sedes.</li>
+<li>Conservación de atletas de la otra sede al guardar; staff conserva los permisos de asistencia y no cambia pagos.</li>
+<li>Pagos de uniformes guardados y devueltos al representante correspondiente.</li>
+<li>Inscripción binaria con cédulas, rechazo al superar 2 MB, aceptación una sola vez, vinculación de atleta, activación inicial, login y descarga exacta del documento.</li>
+<li>Carga de imagen en galería, listado de padres por sede, descarga privada GET/HEAD y eliminación exclusivamente del registro ficticio de prueba.</li>
+<li>Generación de archivos con firmas válidas PDF y XLSX; no se alteró el generador de reportes.</li>
+<li>Reintento de carga, respuesta inválida, conexión fallida, bloqueo de guardado y respuestas tardías entre sedes.</li>
+<li>Verificación y recepción firmada de webhooks de Instagram con cargas sintéticas; no se activó ni probó una sincronización real con Meta.</li>
+</ul>
+<p>Las pruebas de escritura usaron PGlite con datos ficticios en memoria. No se cargó DATABASE_URL en esa base. Los mensajes de error incluidos en la salida son provocados intencionalmente por las pruebas negativas.</p>
+<p>En Chrome se revisaron la portada, el acceso Staff, resumen, torneos, administración y el portal de padres. La comparación de posición, dimensiones y texto del panel de torneos con <code>f6cf2a2</code> coincidió. En 390 px se verificaron acceso de padres, menú, galería, ampliación y cierre de sesión; el documento midió 390 px, sin desbordamiento horizontal. Las capturas contienen exclusivamente datos ficticios.</p>
+<figure><img src="staff-desktop.png" alt="Panel de torneos en escritorio con datos ficticios"><figcaption>Versión local corregida. <a href="staff-baseline.png">Captura de referencia anterior</a>; geometría de panel y tarjeta coincidente.</figcaption></figure>
+<figure><img class="mobile" src="galeria-movil.png" alt="Imagen de prueba ampliada en el portal móvil"><figcaption>Prueba móvil del visor usando el logo público de la academia como imagen ficticia.</figcaption></figure>
+
+<h2>Archivos modificados, agregados y conservados</h2>
+<table><thead><tr><th>Estado</th><th>Archivos</th><th>Motivo</th></tr></thead><tbody>
+<tr><td>Modificados (12)</td><td><code>.gitignore</code>, <code>build.js</code>, <code>vercel.json</code><br><code>api/data.js</code><br><code>js/api.js</code>, <code>js/app.js</code>, <code>js/state.js</code><br><code>js/render-helpers.js</code>, <code>js/views/torneos.js</code>, <code>js/views/public-home.js</code><br><code>package.json</code>, <code>package-lock.json</code></td><td>Build público, permisos, errores de carga, escape de texto, carga diferida y dependencia exclusiva de pruebas.</td></tr>
+<tr><td>Agregados</td><td><code>lib/parent-access.js</code>, <code>lib/request-security.js</code><br><code>tests/helpers/database.js</code>, <code>tests/api-security.test.js</code>, <code>tests/frontend-data.test.js</code>, <code>tests/public-build.test.js</code>, <code>tests/preview-server.js</code><br>Este informe, mediciones, salida de pruebas y tres capturas dentro de <code>docs/audit/</code></td><td>Reglas de acceso y abuso; PostgreSQL temporal y servidor local reproducible; evidencias. No se publican estos documentos ni tests en dist.</td></tr>
+<tr><td>Eliminados</td><td>Ningún archivo original.</td><td>El build solo regenera su carpeta derivada <code>dist/</code>.</td></tr>
+<tr><td>Conservados</td><td><code>index.html</code>, <code>css/</code>, <code>img/</code>, <code>data/</code>, credenciales y configuración de entorno. El archivo previo <code>update_debug2.py</code> permanece fuera de estos cambios.</td><td>Protección de la estructura visual, originales, historial y trabajo ajeno.</td></tr>
+</tbody></table>
+<p>Se agregó <code>@electric-sql/pglite@0.5.17</code> únicamente como dependencia de desarrollo. No se actualizaron dependencias de producción a versiones incompatibles.</p>
+
+<h2>Pendientes y límites conocidos</h2>
+<ul>
+<li><strong>Dependencias:</strong> <code>npm audit --omit=dev</code> informa 2 alertas moderadas relacionadas con el mismo aviso transitivo de uuid bajo ExcelJS. El aviso afecta a v3/v5/v6 con buffer y el uso localizado en ExcelJS es v4; no se demostró una ruta explotable en estos reportes. La alerta sigue pendiente. No se aplicó la degradación incompatible de ExcelJS propuesta por npm. <a href="https://github.com/advisories/GHSA-w5hq-g745-h8pq">Aviso GHSA-w5hq-g745-h8pq</a>.</li>
+<li><strong>Archivos antiguos:</strong> el nuevo build impide su exposición en futuros despliegues. No revoca URLs de despliegues anteriores ni retira información del historial Git. Esa limpieza exige una decisión específica y no se ejecutó.</li>
+<li><strong>Multimedia:</strong> originales grandes y galería administrativa en JSON siguen teniendo costo de transferencia/procesamiento. Miniaturas, compresión de originales o cambio de almacenamiento quedan fuera de esta corrección para proteger la calidad y los archivos existentes.</li>
+<li><strong>Despliegue:</strong> se comprobó el artefacto estático local y los handlers en PostgreSQL temporal. Falta validar funciones, rutas, encabezados e integración con Neon en un despliegue Vercel autorizado. La versión en producción aún no incorpora estas correcciones.</li>
+<li><strong>Integraciones:</strong> no se enviaron correos reales, no se completó SMTP y no se activó la importación automática de Instagram; esas configuraciones pendientes se mantienen como estaban.</li>
+<li>La auditoría y estas pruebas cubren los problemas identificados y los flujos indicados; no constituyen una garantía de ausencia de cualquier vulnerabilidad o de compatibilidad en todos los dispositivos.</li>
+</ul>
+
+<h2>Reversión y protección de datos</h2>
+<p>El estado anterior se conserva en el commit <code>f6cf2a2</code>. La corrección se mantiene en una rama independiente; para revisarla se puede comparar esa referencia con <code>codex/security-audit-fixes</code>. No se requiere restaurar una base de datos porque no se realizaron migraciones ni escrituras de producción.</p>
+<p>Si después de publicar se detecta una regresión, se puede promover el despliegue Vercel anterior o preparar una reversión Git de este cambio y desplegarla, bajo autorización. No usar reset destructivo ni borrar históricos. Volver al despliegue previo también reintroduciría las exposiciones corregidas, por lo que debe evaluarse primero una corrección puntual.</p>
+<p><strong>La aprobación siguiente debe autorizar expresamente push y despliegue.</strong> El documento de auditoría entregado por el usuario prohíbe publicar automáticamente. Hasta recibir esa aprobación, estos cambios permanecen locales.</p>
+</main>
+</html>

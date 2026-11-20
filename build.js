@@ -1,4 +1,5 @@
-import { existsSync } from "fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
 
 const requiredFiles = [
   "index.html",
@@ -18,5 +19,16 @@ if (missing.length) {
   process.exit(1);
 }
 
+// Publish only the assets used by the website. Source backups, documents,
+// private seed data and local diagnostics must never become public files.
+const output = resolve("dist");
+if (existsSync(output) && (!lstatSync(output).isDirectory() || lstatSync(output).isSymbolicLink())) {
+  throw new Error("The generated dist path must be a regular directory.");
+}
+rmSync(output, { recursive: true, force: true });
+mkdirSync(output);
+for (const entry of ["index.html", "css", "js", "img"]) {
+  cpSync(resolve(entry), resolve(output, entry), { recursive: true });
+}
 console.log(`Build validation passed: ${requiredFiles.length} production files found.`);
-console.log("Deployment mode: native ES modules served from the project root.");
+console.log("Public assets prepared in dist; server functions remain in api.");
