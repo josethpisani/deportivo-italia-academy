@@ -2,9 +2,9 @@ import { tournamentStats } from "./tournament-stats.js";
 import { state } from "./state.js";
 import { CATEGORIES } from "./constants.js";
 import { ic } from "./icons.js";
-import { addAthlete, addTorneo, updateAthlete, updateTorneo, deleteTorneo, saveEstadisticas, saveConfigData, updateAthleteCosts, addJuego, updateJuego, saveJuegoStats } from "./mutations.js";
+import { addAthlete, addTorneo, updateAthlete, updateTorneo, deleteTorneo, saveEstadisticas, saveConfigData, updateAthleteCosts, saveJuegoStats } from "./mutations.js";
 import { escapeHtml } from "./utils.js";
-import { saveSede, updateSede, addGalleryImage } from "./api.js";
+import { saveSede, updateSede, addGalleryImage, saveTournamentGame } from "./api.js";
 import { imageData } from "./news.js";
 import { galleryCategories, galleryVideoMaxBytes, galleryVideoMaxLabel } from "./gallery.js";
 
@@ -323,51 +323,65 @@ export function openJuegoModal(torneoId, juegoId){
   const t = state.torneos.find(x=>x.id===torneoId);
   if(!t) return;
   const j = juegoId ? (t.juegos||[]).find(x=>x.id===juegoId) : null;
+  if (juegoId && !j) return;
+  const id = juegoId || crypto.randomUUID();
+  const category = j?.categoria || t.categoria;
+  const categories = new Set([...CATEGORIES, t.categoria, category].filter(Boolean));
   const html = `
     <div class="modal-overlay" id="modalOverlay">
-      <div class="modal">
-        <div class="mh"><h3 class="dia-title">${j?"Editar juego":"Nuevo juego"} — ${escapeHtml(t.nombre)}</h3><button id="modalClose">${ic.x}</button></div>
-        <label>Rival (¿contra quién jugamos?)</label><input id="j_rival" value="${j?escapeHtml(j.rival):""}">
-        <label>Fecha del juego</label><input id="j_fecha" type="date" value="${j?j.fecha:""}">
-        <div class="row2">
-          <div><label>Nuestros goles</label><input id="j_gf" type="number" min="0" value="${j?j.marcadorF:0}"></div>
-          <div><label>Goles rival</label><input id="j_gc" type="number" min="0" value="${j?j.marcadorC:0}"></div>
+      <form class="modal" id="tournamentGameForm" role="dialog" aria-modal="true" aria-labelledby="gameFormTitle">
+        <div class="mh"><h3 class="dia-title" id="gameFormTitle">${j?"Editar juego":"Nuevo juego"} — ${escapeHtml(t.nombre)}</h3><button type="button" id="modalClose" aria-label="Cerrar">${ic.x}</button></div>
+        <label for="j_rival">Rival</label><input id="j_rival" name="rival" required maxlength="120" value="${escapeHtml(j?.rival || "")}">
+        <div class="game-form-grid">
+          <div><label for="j_fecha">Fecha del juego</label><input id="j_fecha" name="fecha" required type="date" value="${escapeHtml(j?.fecha || "")}"></div>
+          <div><label for="j_hora">Hora de Panamá</label><input id="j_hora" name="hora" type="time" ${!j || j.hora ? "required" : ""} value="${escapeHtml(j?.hora || "")}"></div>
         </div>
-        <label>Estado</label>
-        <div class="row2" style="gap:10px;">
-          <label class="radio-pill"><input type="radio" name="j_estado" value="pendiente" ${!j||j.estado!=="jugado"?"checked":""}> Pendiente</label>
-          <label class="radio-pill"><input type="radio" name="j_estado" value="jugado" ${j&&j.estado==="jugado"?"checked":""}> Jugado</label>
+        <label for="j_categoria">Categoría</label>
+        <select id="j_categoria" name="categoria" required>
+          <option value="">Selecciona una categoría</option>
+          ${[...categories].map(c => `<option value="${escapeHtml(c)}" ${c === category ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+        </select>
+        <label for="j_cancha">Cancha</label><input id="j_cancha" name="cancha" ${!j || j.cancha ? "required" : ""} maxlength="160" value="${escapeHtml(j?.cancha || "")}">
+        <label for="j_estado">Estado</label>
+        <select id="j_estado" name="estado"><option value="pendiente">Por jugar</option><option value="jugado" ${j?.estado === "jugado" ? "selected" : ""}>Jugado</option></select>
+        <div class="game-form-grid ${j?.estado !== "jugado" ? "game-score-hidden" : ""}" id="j_score">
+          <div><label for="j_gf">Nuestros goles</label><input id="j_gf" name="marcadorF" type="number" min="0" value="${escapeHtml(j?.marcadorF ?? 0)}"></div>
+          <div><label for="j_gc">Goles del rival</label><input id="j_gc" name="marcadorC" type="number" min="0" value="${escapeHtml(j?.marcadorC ?? 0)}"></div>
         </div>
-        <button class="save-btn" id="j_save" disabled>${j?"Guardar cambios":"Agregar juego"}</button>
-      </div>
+        <p class="game-save-status" role="status"></p>
+        <button type="submit" class="save-btn">${j?"Guardar cambios":"Agregar juego"}</button>
+      </form>
     </div>`;
   document.getElementById("app").insertAdjacentHTML("beforeend", html);
-  document.getElementById("modalClose").onclick = closeModal;
-  document.getElementById("modalOverlay").addEventListener("click", e=>{ if(e.target.id==="modalOverlay") closeModal(); });
-  const checkValid = ()=>{
-    const ok = document.getElementById("j_rival").value.trim() && document.getElementById("j_fecha").value;
-    document.getElementById("j_save").disabled = !ok;
+  const form = document.getElementById("tournamentGameForm");
+  const button = form.querySelector('[type="submit"]');
+  const status = form.querySelector('[role="status"]');
+  const dismiss = () => { if (!button.disabled) closeModal(); };
+  document.getElementById("modalClose").onclick = dismiss;
+  form.parentElement.onclick = event => { if (event.target === form.parentElement) dismiss(); };
+  form.onkeydown = event => { if (event.key === "Escape") dismiss(); };
+  form.elements.rival.focus();
+  form.elements.estado.onchange = () => {
+    document.getElementById("j_score").classList.toggle("game-score-hidden", form.elements.estado.value !== "jugado");
   };
-  ["j_rival","j_fecha"].forEach(id=> document.getElementById(id).addEventListener("input", checkValid));
-  checkValid();
-  document.getElementById("j_save").onclick = ()=>{
-    const estado = document.querySelector('input[name="j_estado"]:checked')?.value || "pendiente";
-    if(j){
-      updateJuego(torneoId, juegoId, {
-        rival: document.getElementById("j_rival").value.trim(),
-        fecha: document.getElementById("j_fecha").value,
-        marcadorF: Number(document.getElementById("j_gf").value)||0,
-        marcadorC: Number(document.getElementById("j_gc").value)||0,
-        estado,
-      });
-    } else {
-      addJuego(torneoId, {
-        rival: document.getElementById("j_rival").value.trim(),
-        fecha: document.getElementById("j_fecha").value,
-        marcadorF: Number(document.getElementById("j_gf").value)||0,
-        marcadorC: Number(document.getElementById("j_gc").value)||0,
-        estado,
-      });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const values = Object.fromEntries(new FormData(form));
+    button.disabled = true;
+    status.textContent = "Guardando juego…";
+    try {
+      await saveTournamentGame(torneoId, {
+        ...values, id, marcadorF: Number(values.marcadorF), marcadorC: Number(values.marcadorC)
+      }, Boolean(j));
+      if (form.isConnected) {
+        closeModal();
+        window.__render?.();
+        document.getElementById("btnAddJuego")?.focus();
+      }
+    } catch (error) {
+      status.textContent = error.message || "No se pudo guardar el juego. Inténtalo de nuevo.";
+      button.disabled = false;
     }
   };
 }

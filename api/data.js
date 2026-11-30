@@ -434,8 +434,11 @@ return async function handler(req, res) {
       const athletes = await getParentAthletes(parentId);
       const tournamentRows = await sql`SELECT value FROM app_data WHERE key = 'torneos'`;
       const allTorneos = Array.isArray(tournamentRows[0]?.value) ? tournamentRows[0].value : [];
-      const torneoIds = new Set(athletes.flatMap(athlete => (Array.isArray(athlete.torneos) ? athlete.torneos : []).map(item => String(item.torneoId || item.id || ''))));
-      const torneos = allTorneos.filter(torneo => torneoIds.has(String(torneo.id)));
+      const torneos = allTorneos.filter(torneo => athletes.some(athlete =>
+        (!torneo.sede_id || torneo.sede_id === athlete.sede_id) &&
+        Array.isArray(athlete.torneos) &&
+        athlete.torneos.some(item => String(item.torneoId || item.id || '') === String(torneo.id))
+      ));
       return { athletes, torneos };
     }
 
@@ -932,7 +935,63 @@ return async function handler(req, res) {
       const { key, value, sede_id: bodySedeId } = body;
       if (typeof key === "string" && key.startsWith("gallery_video:")) return res.status(404).end();
       const targetSedeId = bodySedeId || sede_id;
-      
+
+      if (key === "tournament_game") {
+        const staff = await getStaffSession();
+        if (!staff) return res.status(401).json({ error: "Inicia sesión en Staff para guardar el juego." });
+        if (targetSedeId !== staff.sede_id) return res.status(403).json({ error: "Selecciona un torneo de tu sede." });
+        const { tournamentId, game, editing } = body;
+        const validText = (value, maxLength) => typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
+        const date = new Date(`${game?.fecha}T00:00:00Z`);
+        const validDate = /^\d{4}-\d{2}-\d{2}$/.test(game?.fecha) && !Number.isNaN(date.getTime()) &&
+          date.toISOString().slice(0, 10) === game.fecha;
+        const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(game?.hora) || (editing === true && game?.hora === "");
+        const validCourt = validText(game?.cancha, 160) || (editing === true && game?.cancha === "");
+        if (typeof editing !== "boolean" || !validText(tournamentId, 160) || !validText(game?.id, 160) ||
+          !validText(game?.rival, 120) || !validText(game?.categoria, 60) || !validDate || !validTime || !validCourt ||
+          !["pendiente", "jugado"].includes(game?.estado) ||
+          ![game.marcadorF, game.marcadorC].every(score => Number.isSafeInteger(score) && score >= 0)) {
+          return res.status(400).json({ error: "Revisa el rival, la fecha, la hora, la categoría, la cancha y el marcador." });
+        }
+        const entry = JSON.stringify({
+          id: game.id, rival: game.rival.trim(), fecha: game.fecha, hora: game.hora,
+          categoria: game.categoria.trim(), cancha: game.cancha.trim(),
+          estado: game.estado, marcadorF: game.marcadorF, marcadorC: game.marcadorC
+        });
+        // Write against the current row so separate game saves can run concurrently.
+        const rows = await sql`
+          UPDATE app_data SET value = (
+            SELECT jsonb_agg(
+              CASE WHEN t.item->>'id' = ${tournamentId} AND t.item->>'sede_id' = ${staff.sede_id} THEN
+                jsonb_set(t.item, '{juegos}', CASE WHEN ${editing}::boolean THEN (
+                  SELECT jsonb_agg(CASE WHEN j.item->>'id' = ${game.id} THEN j.item || ${entry}::jsonb ELSE j.item END ORDER BY j.position)
+                  FROM jsonb_array_elements(t.games) WITH ORDINALITY AS j(item, position)
+                ) WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(t.games) AS j(item) WHERE j.item->>'id' = ${game.id})
+                  THEN t.games
+                  ELSE t.games || jsonb_build_array(${entry}::jsonb)
+                END)
+              ELSE t.item END ORDER BY t.position)
+            FROM jsonb_array_elements(app_data.value) WITH ORDINALITY AS records(item, position)
+            CROSS JOIN LATERAL (SELECT records.item, records.position,
+              CASE WHEN jsonb_typeof(records.item->'juegos') = 'array' THEN records.item->'juegos' ELSE '[]'::jsonb END AS games) AS t
+          ), updated_at = NOW()
+          WHERE key = 'torneos' AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(app_data.value) AS t(item)
+            WHERE t.item->>'id' = ${tournamentId} AND t.item->>'sede_id' = ${staff.sede_id}
+              AND (NOT ${editing}::boolean OR EXISTS (
+                SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.item->'juegos') = 'array'
+                  THEN t.item->'juegos' ELSE '[]'::jsonb END) AS j(item) WHERE j.item->>'id' = ${game.id}
+              ))
+          )
+          RETURNING (
+            SELECT t.item->'juegos' FROM jsonb_array_elements(app_data.value) AS t(item)
+            WHERE t.item->>'id' = ${tournamentId} AND t.item->>'sede_id' = ${staff.sede_id} LIMIT 1
+          ) AS games
+        `;
+        if (!rows.length) return res.status(404).json({ error: "No se encontró el torneo o el juego en esta sede." });
+        return res.status(200).json({ games: rows[0].games });
+      }
+
       if (!key || value === undefined) {
         return res.status(400).json({ error: "Missing key or value" });
       }

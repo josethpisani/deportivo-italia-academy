@@ -2,6 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createDataHandler, createDatabaseProvider } from "../api/data.js";
 import { allowRequest } from "../lib/request-security.js";
+import { renderParentGameCalendar } from "../js/portal-records.js";
 import { apiRequest, testDatabase, PV, BR, parentPV, parentBR, staffCookie, parentCookie, testPassword } from "./helpers/database.js";
 
 let fixture;
@@ -9,6 +10,46 @@ before(async () => { fixture = await testDatabase(); });
 after(async () => { await fixture?.db.close(); });
 const request = options => apiRequest(fixture.handler, options);
 const post = (body, cookie = staffCookie()) => request({ method: "POST", body, cookie });
+
+test("staff calendar saves games once and parents see only games from enrolled tournaments in their branch", async () => {
+  const brisas = { id: "tor-br", nombre: "Copa Brisas", categoria: "U10", fecha: "2026-11-01" };
+  assert.equal((await post({ key: "torneos", sede_id: BR, value: [brisas] }, staffCookie(BR))).code, 200);
+  const game = { id: "game-pv", rival: "Rivales FC", fecha: "2026-12-05", hora: "15:30", cancha: "Cancha Norte", categoria: "U8", estado: "pendiente", marcadorF: 0, marcadorC: 0 };
+  const pvGame = { key: "tournament_game", sede_id: PV, tournamentId: "tor-pv", game, editing: false };
+  const parentPortal = sede => request({ query: { key: "portal_me" }, cookie: parentCookie(sede) });
+  assert.equal((await post(pvGame, "")).code, 401);
+  assert.equal((await post(pvGame, staffCookie(BR, "staff"))).code, 403);
+  assert.equal((await post({ ...pvGame, tournamentId: brisas.id })).code, 404);
+  assert.equal((await post({ ...pvGame, game: { ...game, hora: "25:00" } })).code, 400);
+  const pvStaff = staffCookie(PV, "staff");
+  const [created, secondGame] = await Promise.all([
+    post(pvGame, pvStaff),
+    post({ ...pvGame, game: { ...game, id: "game-pv-later", hora: "17:30", rival: "Visitantes FC" } }, pvStaff)
+  ]);
+  assert.equal(created.code, 200, JSON.stringify(created.body));
+  assert.equal(secondGame.code, 200);
+  const retry = await post(pvGame, pvStaff);
+  assert.equal(retry.body.games.length, 2);
+
+  const brGame = { ...pvGame, sede_id: BR, tournamentId: brisas.id,
+    game: { ...game, id: "game-br", rival: "Brisas Rival", cancha: "Cancha Sur", categoria: "U10" } };
+  assert.equal((await post(brGame, staffCookie(BR, "staff"))).code, 200);
+  assert.deepEqual((await parentPortal(BR)).body.torneos, []);
+  const brAthlete = { ...fixture.athletes[1], torneos: [{ torneoId: brisas.id }, { torneoId: "tor-pv" }] };
+  assert.equal((await post({ key: "athletes", sede_id: BR, value: [brAthlete] }, staffCookie(BR))).code, 200);
+
+  const edited = await post({ ...pvGame, editing: true, game: { ...game, cancha: "Cancha Central" } }, pvStaff);
+  assert.equal(edited.code, 200);
+  assert.equal(edited.body.games.find(item => item.id === game.id).cancha, "Cancha Central");
+  const pv = (await parentPortal(PV)).body;
+  const br = (await parentPortal(BR)).body;
+  assert.deepEqual(pv.torneos.map(t => t.id), ["tor-pv"]);
+  assert.deepEqual(br.torneos.map(t => t.id), [brisas.id]);
+  const pvHtml = renderParentGameCalendar(pv.athletes[0], pv.torneos);
+  assert.match(pvHtml, /Rivales FC[\s\S]*15:30[\s\S]*U8[\s\S]*Cancha Central[\s\S]*Visitantes FC/);
+  const brHtml = renderParentGameCalendar(br.athletes[0], br.torneos);
+  assert.match(brHtml, /Brisas Rival[\s\S]*15:30[\s\S]*U10[\s\S]*Cancha Sur/);
+});
 
 test("database initialization is shared across warm and concurrent requests, with retry on failure", async () => {
   const before = fixture.statements.length;

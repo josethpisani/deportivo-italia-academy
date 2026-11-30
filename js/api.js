@@ -104,6 +104,21 @@ export async function saveTorneos(){
   if(window.__renderStatus) window.__renderStatus();
 }
 
+export async function saveTournamentGame(tournamentId, game, editing) {
+  const sedeId = requireLoadedSede();
+  const response = await fetch(API, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ key: "tournament_game", tournamentId, sede_id: sedeId, game, editing })
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "No se pudo guardar el juego.");
+  if (getSedeId() === sedeId && state.dataSedeId === sedeId) {
+    const tournament = state.torneos.find(item => item.id === tournamentId);
+    if (tournament) tournament.juegos = result.games;
+  }
+}
+
 export async function saveConfig(){
   try{
     const sedeId = requireLoadedSede();

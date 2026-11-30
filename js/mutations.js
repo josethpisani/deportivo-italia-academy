@@ -131,29 +131,6 @@ export function saveEstadistica(athleteId, torneoId, stats){
   if(window.__render) window.__render();
 }
 
-export function addJuego(torneoId, data){
-  const t = state.torneos.find(x=>x.id===torneoId);
-  if(!t) return;
-  if(!t.juegos) t.juegos = [];
-  t.juegos.push({ id: uid("jue"), rival:data.rival, fecha:data.fecha, marcadorF:Number(data.marcadorF)||0, marcadorC:Number(data.marcadorC)||0, estado:data.estado });
-  saveTorneos();
-  closeModal();
-  if(window.__render) window.__render();
-}
-
-export function updateJuego(torneoId, juegoId, patch){
-  const t = state.torneos.find(x=>x.id===torneoId);
-  if(!t) return;
-  const j = (t.juegos||[]).find(x=>x.id===juegoId);
-  if(!j) return;
-  Object.assign(j, patch);
-  if(patch.marcadorF != null) j.marcadorF = Number(patch.marcadorF)||0;
-  if(patch.marcadorC != null) j.marcadorC = Number(patch.marcadorC)||0;
-  saveTorneos();
-  closeModal();
-  if(window.__render) window.__render();
-}
-
 export function recomputeTorneoStats(torneoId){
   const tournament = state.torneos.find(t => t.id === torneoId);
   if (!tournament) return;

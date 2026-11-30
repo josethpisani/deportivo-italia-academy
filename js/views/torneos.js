@@ -3,10 +3,13 @@ import { state } from "../state.js";
 import { ic } from "../icons.js";
 import { escapeHtml, computeTorneoTeamStats, matchesStaffYear } from "../utils.js";
 import { statPill, badge } from "../render-helpers.js";
-import { gameAttendanceKey } from "../game-attendance.js";
+import { compareGameSchedule, formatGameDate, gameAttendanceKey } from "../game-attendance.js";
 
 export function renderTorneos(){
-  const cards = state.torneos.filter(t => matchesStaffYear(t.fecha || t.anio || t.year, state.staffYear)).map(t=>{
+  const torneos = state.torneos.filter(t => matchesStaffYear(t.fecha || t.anio || t.year, state.staffYear));
+  const selected = torneos.find(t => t.id === state.torneoId);
+  const options = torneos.map(t => `<option value="${escapeHtml(t.id)}" ${t === selected ? "selected" : ""}>${escapeHtml(t.nombre)} · ${escapeHtml(t.categoria || "General")}</option>`).join("");
+  const cards = torneos.map(t=>{
     const inscritos = state.athletes.filter(a=>a.torneos.some(at=>at.torneoId===t.id));
     const team = computeTorneoTeamStats(t, state.staffYear);
     const totalJuegos = (t.juegos||[]).length;
@@ -32,9 +35,46 @@ export function renderTorneos(){
     <div class="toolbar">
       <h1 class="page-title dia-title" style="margin:0;">Torneos</h1>
     </div>
-    <p class="page-sub">Registra los juegos y las estadísticas del equipo y de los atletas inscritos.</p>
+    <section class="section tournament-calendar" aria-labelledby="tournamentCalendarTitle">
+      <div class="tournament-calendar-head">
+        <h2 class="dia-title" id="tournamentCalendarTitle">Calendario de juegos</h2>
+        ${selected ? `<button type="button" class="btn-primary" id="btnAddJuego">${ic.plus} Agregar juego</button>` : ""}
+      </div>
+      <div class="reg-field tournament-calendar-select">
+        <label for="calendarTournament">Torneo</label>
+        <select id="calendarTournament" ${torneos.length ? "" : "disabled"}>
+          <option value="">${torneos.length ? "Selecciona un torneo" : "No hay torneos para este año"}</option>
+          ${options}
+        </select>
+      </div>
+      ${selected ? renderCalendarGames(selected) : `<p class="empty-msg">${torneos.length ? "Selecciona un torneo para ver sus juegos y agregar fechas." : "Crea un torneo en Administración para empezar su calendario."}</p>`}
+    </section>
+    ${cards ? '<h2 class="dia-title tournament-list-title">Torneos registrados</h2>' : ''}
     ${cards || '<p class="empty-msg">No hay torneos registrados para este año.</p>'}
   `;
+}
+
+function renderCalendarGames(t, { showDelete = false } = {}){
+  return [...(t.juegos || [])].sort(compareGameSchedule).map(j=>{
+    const marcador = j.estado==="jugado" ? `<span class="juego-marcador">${escapeHtml(j.marcadorF)} - ${escapeHtml(j.marcadorC)}</span>` : badge("Por jugar","warn");
+    return `<div class="juego-row">
+      <div class="juego-info">
+        <div class="juego-rival">${ic.shield} vs ${escapeHtml(j.rival)}</div>
+        <div class="juego-meta">
+          <span>${ic.cal} ${escapeHtml(formatGameDate(j.fecha))} · ${escapeHtml(j.hora || "Hora por confirmar")}</span>
+          <span>Categoría ${escapeHtml(j.categoria || t.categoria || "por confirmar")}</span>
+          <span>${escapeHtml(j.cancha || "Cancha por confirmar")}</span>
+        </div>
+      </div>
+      ${marcador}
+      <div class="juego-actions">
+        <button class="btn-outline" data-game-attendance="${escapeHtml(gameAttendanceKey(t.id, j.id))}">${ic.clipboard} Asistencia</button>
+        <button class="btn-outline" data-juego-stats="${escapeHtml(j.id)}">${ic.activity} Estadísticas</button>
+        <button class="btn-icon" data-edit-juego="${escapeHtml(j.id)}" title="Editar juego">${ic.pencil}</button>
+        ${showDelete ? `<button class="btn-icon red" data-del-juego="${escapeHtml(j.id)}" title="Eliminar juego">${ic.x}</button>` : ""}
+      </div>
+    </div>`;
+  }).join("") || '<p class="empty-msg">Aún no hay juegos registrados. Agrega el primer juego con el botón superior.</p>';
 }
 
 export function renderTorneoDetail(){
@@ -44,23 +84,6 @@ export function renderTorneoDetail(){
   const team = computeTorneoTeamStats(t, state.staffYear);
 
   window.__torneoDetailData = { ganados: team.ganados, empatados: team.empatados, perdidos: team.perdidos, gf: team.gf, gc: team.gc };
-
-  const juegosHtml = [...(t.juegos || [])].sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "")).map(j=>{
-    const marcador = j.estado==="jugado" ? `<span class="juego-marcador">${escapeHtml(j.marcadorF)} - ${escapeHtml(j.marcadorC)}</span>` : badge("Por jugar","warn");
-    return `<div class="juego-row">
-      <div class="juego-info">
-        <div class="juego-rival">${ic.shield} vs ${escapeHtml(j.rival)}</div>
-        <div class="juego-meta">${ic.cal} ${escapeHtml(j.fecha)} · ${j.estado==="jugado"?"Jugado":"Pendiente"}</div>
-      </div>
-      ${marcador}
-      <div class="juego-actions">
-        <button class="btn-outline" data-game-attendance="${escapeHtml(gameAttendanceKey(t.id, j.id))}">${ic.clipboard} Asistencia</button>
-        <button class="btn-outline" data-juego-stats="${escapeHtml(j.id)}">${ic.activity} Estadísticas</button>
-        <button class="btn-icon" data-edit-juego="${escapeHtml(j.id)}" title="Editar juego">${ic.pencil}</button>
-        <button class="btn-icon red" data-del-juego="${escapeHtml(j.id)}" title="Eliminar juego">${ic.x}</button>
-      </div>
-    </div>`;
-  }).join("") || '<p class="empty-msg">Aún no hay juegos registrados. Agrega el primer juego con el botón superior.</p>';
 
   const statRows = inscritos.map(a=>{
     const st = tournamentStats(a, t);
@@ -110,7 +133,7 @@ export function renderTorneoDetail(){
         <h3 class="dia-title" style="margin:0;">Calendario de juegos</h3>
         <button class="btn-primary" id="btnAddJuego">${ic.plus} Agregar juego</button>
       </div>
-      ${juegosHtml}
+      ${renderCalendarGames(t, { showDelete: true })}
     </div>
 
 

@@ -1,4 +1,35 @@
 import { escapeHtml } from "./utils.js";
+import { calendarGames, compareGameSchedule, formatGameDate } from "./game-attendance.js";
+
+export function renderParentGameCalendar(athlete, tournaments) {
+  const enrolledIds = new Set((Array.isArray(athlete.torneos) ? athlete.torneos : [])
+    .map(link => String(link.torneoId || link.id || "")));
+  const games = calendarGames(tournaments.filter(tournament =>
+    enrolledIds.has(String(tournament.id)) && (!tournament.sede_id || tournament.sede_id === athlete.sede_id)
+  ));
+  const scheduled = games.filter(({ game }) => game.estado !== "jugado")
+    .sort((a, b) => compareGameSchedule(a.game, b.game));
+  const results = games.filter(({ game }) => game.estado === "jugado")
+    .sort((a, b) => compareGameSchedule(b.game, a.game));
+  const section = (title, entries) => entries.length ? `<h4 class="portal-game-group-title">${title}</h4>
+    <div class="portal-game-grid">${entries.map(({ game, tournament }) => {
+      const played = game.estado === "jugado";
+      const stats = athlete.juegosStats?.[tournament.id]?.[game.id] || {};
+      return `<article class="portal-info-card portal-game">
+        <p class="portal-game-tournament">${escapeHtml(tournament.nombre || "Torneo")}</p>
+        <h5>vs. ${escapeHtml(game.rival || "Rival por confirmar")}</h5>
+        <dl>
+          <div><dt>Fecha</dt><dd>${escapeHtml(formatGameDate(game.fecha))}</dd></div>
+          <div><dt>Hora de Panamá</dt><dd>${escapeHtml(game.hora || "Por confirmar")}</dd></div>
+          <div><dt>Categoría</dt><dd>${escapeHtml(game.categoria || tournament.categoria || "Por confirmar")}</dd></div>
+          <div><dt>Cancha</dt><dd>${escapeHtml(game.cancha || "Por confirmar")}</dd></div>
+        </dl>
+        ${played ? `<p class="portal-game-result"><strong>Resultado ${escapeHtml(game.marcadorF ?? 0)} – ${escapeHtml(game.marcadorC ?? 0)}</strong><span>${escapeHtml(stats.goles || 0)} goles · ${escapeHtml(stats.asistencias || 0)} asistencias</span></p>` : ""}
+      </article>`;
+    }).join("")}</div>` : "";
+  return games.length ? section("Juegos por jugar", scheduled) + section("Resultados", results) :
+    '<p class="portal-empty">No hay juegos registrados para los torneos inscritos.</p>';
+}
 
 export function uniformPayments(athlete) {
   if (athlete.becado) return [["Uniforme", { monto: 0, estado: "Becado" }]];

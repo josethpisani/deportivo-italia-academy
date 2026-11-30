@@ -17,3 +17,13 @@
   .portal-photo-frame { padding-inline:4px; }
   .portal-photo-previous, .portal-photo-next { box-shadow:0 2px 12px #0009; }
 }
+.portal-game-group-title{margin:18px 0 10px;color:var(--pitch);font-size:15px;}
+.portal-game-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;}
+.portal-game{border-top:3px solid var(--pitch);min-width:0;overflow-wrap:anywhere;}
+.portal-game-tournament{margin:0 0 5px;color:var(--muted);font-size:12px;font-weight:700;}
+.portal-game h5{margin:0 0 12px;color:var(--pitch);font-size:17px;}
+.portal-game dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;}
+.portal-game dl>div{display:grid;gap:3px;}
+.portal-game dd{text-align:left;}
+.portal-game dl>div:last-child{grid-column:1/-1;}
+.portal-game-result{display:flex;gap:8px 14px;flex-wrap:wrap;margin:12px 0 0;font-size:13px;color:var(--pitch);}

@@ -11,10 +11,21 @@ export function calendarGames(tournaments) {
   })));
 }
 
+export function compareGameSchedule(a, b) {
+  return String(a.fecha || "").localeCompare(String(b.fecha || "")) ||
+    String(a.hora || "").localeCompare(String(b.hora || ""));
+}
+
+export function formatGameDate(date) {
+  const value = new Date(`${date}T12:00:00Z`);
+  return Number.isNaN(value.getTime()) ? date || "Por confirmar" :
+    value.toLocaleDateString("es-PA", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 export function attendanceGamesForYear() {
   return calendarGames(state.torneos)
     .filter(({ tournament }) => matchesStaffYear(tournament.fecha || tournament.anio || tournament.year, state.staffYear))
-    .sort((a, b) => (a.game.fecha || "").localeCompare(b.game.fecha || ""));
+    .sort((a, b) => compareGameSchedule(a.game, b.game));
 }
 
 export function isTournamentAthlete(athlete, tournament) {

@@ -14,13 +14,22 @@
 .tor-team-line{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
 
 /* JUEGOS */
+.tournament-calendar{border-top:3px solid var(--pitch);}
+.tournament-calendar-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
+.tournament-calendar-head h2,.tournament-list-title{margin:0;font-size:17px;color:var(--pitch);}
+.tournament-list-title{margin-bottom:10px;}
+.tournament-calendar-select{max-width:480px;margin-bottom:14px;}
+.tournament-calendar-select select{background:#fff;color:var(--ink);}
+.tournament-calendar .empty-msg{margin:0;}
 .juego-row{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--chalk-dim);border-radius:10px;padding:12px 14px;margin-bottom:8px;flex-wrap:wrap;}
-.juego-row .juego-info{flex:1;min-width:180px;}
+.juego-row .juego-info{flex:1;min-width:min(100%,180px);overflow-wrap:anywhere;}
 .juego-rival{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;}
 .juego-rival svg{color:var(--pitch);}
-.juego-meta{font-size:12px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:5px;}
+.juego-meta{font-size:12px;color:var(--muted);margin-top:6px;display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;}
+.juego-meta span{min-width:0;}
+.juego-meta svg{vertical-align:middle;}
 .juego-marcador{font-weight:800;font-size:15px;color:var(--pitch);background:var(--page);border-radius:8px;padding:6px 12px;white-space:nowrap;}
-.juego-actions{display:flex;gap:6px;align-items:center;}
+.juego-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
 .juego-actions .btn-icon.red{color:var(--red);}
 .juego-actions .btn-icon.red:hover{border-color:var(--red);}
 
@@ -37,9 +46,12 @@
 .enroll-chip:hover{border-color:var(--pitch);}
 .enroll-cat,.pay-cat{font-size:9.5px;font-weight:700;color:var(--pitch);background:var(--page);border-radius:100px;padding:1px 7px;text-transform:uppercase;letter-spacing:.3px;}
 
-/* RADIO PILLS (modal juegos) */
-.radio-pill{display:flex;align-items:center;gap:6px;border:1px solid var(--chalk-dim);border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;background:#fff;cursor:pointer;flex:1;}
-.radio-pill:has(input:checked){border-color:var(--pitch);background:var(--page);color:var(--pitch);}
+/* FORMULARIO DE JUEGOS */
+.game-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.game-form-grid input{min-width:0;}
+.game-score-hidden,.game-save-status:empty{display:none;}
+.game-save-status{color:var(--ink);font-size:13px;margin:0 0 8px;}
+@media(max-width:380px){.game-form-grid{grid-template-columns:1fr;gap:0;}}
 
 /* STATS YEARLY VALUE (panel estadísticas) */
 .sg-value{font-size:20px;font-weight:800;color:var(--ink);line-height:1.1;}
