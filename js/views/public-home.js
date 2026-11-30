@@ -1,7 +1,7 @@
 import { state } from "../state.js";
 import { ic } from "../icons.js";
 import { escapeHtml, sedeDisplayName } from "../utils.js";
-import { CONTACT_EMAIL } from "../constants.js";
+import { CATEGORIES, CONTACT_EMAIL } from "../constants.js";
 import { registrationFields } from "../registration-fields.js";
 import { renderNews } from "../news.js";
 
@@ -10,6 +10,17 @@ const sponsors = [
   { name: "La Parmigiana", logo: "patrocinante-parmigiana.png" },
   { name: "CR Pizza & Cucina", logo: "patrocinante-cr.png" },
 ];
+
+const seasonYearFormat = new Intl.DateTimeFormat("es-PA", { year: "numeric", timeZone: "America/Panama" });
+
+function renderCategoryOptions(seasonYear, showTrialTime = false) {
+  return CATEGORIES.map(category => {
+    const firstBirthYear = seasonYear - Number(category.slice(1));
+    const time = category === "U4" || category === "U6" ? "4:30 PM" : "5:00 PM";
+    const schedule = showTrialTime ? ` — ${time}` : "";
+    return `<option value="${category}">${category} (${firstBirthYear}-${firstBirthYear + 1})${schedule}</option>`;
+  }).join("");
+}
 
 const whatsappNumber = "+507 6431-1299";
 const whatsappUrl = "https://wa.me/50764311299";
@@ -27,6 +38,7 @@ export function renderPublicHome() {
   /* Legacy duplicated template kept out of the render path. */
   const c = state.siteContent.hero;
   const sedes = state.sedes.filter(s => s.estado === 'activa');
+  const seasonYear = Number(seasonYearFormat.format(new Date()));
   
   /*
   return `
@@ -155,7 +167,7 @@ export function renderPublicHome() {
           <form id="trialForm" class="modal-body">
             <div class="form-step" id="stepCalendar">
               <h3>${ic.calendar} Paso 1: Sede, categoría y fecha</h3>
-              <div class="form-row"><div class="form-group"><label for="trialSede">${ic.mapPin} Sede *</label><select id="trialSede" name="sede_id" required><option value="">Selecciona una sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div><div class="form-group"><label for="trialCategory">${ic.users} Categoría *</label><select id="trialCategory" name="category" required><option value="">Selecciona categoría</option><option value="U4">U4 — 4:30 PM</option><option value="U6">U6 — 4:30 PM</option><option value="U8">U8 — 5:00 PM</option><option value="U10">U10 — 5:00 PM</option><option value="U12">U12 — 5:00 PM</option></select></div></div>
+              <div class="form-row"><div class="form-group"><label for="trialSede">${ic.mapPin} Sede *</label><select id="trialSede" name="sede_id" required><option value="">Selecciona una sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div><div class="form-group"><label for="trialCategory">${ic.users} Categoría *</label><select id="trialCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions(seasonYear, true)}</select></div></div>
               <div class="calendar-info"><div class="info-badge">${ic.alert} Disponible solo lunes y miércoles</div><div class="info-badge" id="selectedSchedule">Selecciona una categoría y un día</div></div>
               <div class="calendar-container" id="calendarContainer"></div>
               <button type="button" class="btn-next" id="btnNextToForm" disabled>${ic.arrowRight} Continuar</button>
@@ -180,7 +192,7 @@ export function renderPublicHome() {
           <div class="modal-header"><h2 id="enrollmentModalTitle">${ic.users} Inscribir jugador</h2><p class="modal-subtitle">Déjanos tus datos y te contactaremos para completar la inscripción.</p></div>
           <form id="enrollmentForm" class="modal-body">
             <div class="form-row"><div class="form-group"><label for="enrollAthleteName">Nombre completo del jugador *</label><input id="enrollAthleteName" name="athlete_name" required></div><div class="form-group"><label for="enrollAthleteAge">Edad *</label><input id="enrollAthleteAge" name="athlete_age" type="number" min="3" max="18" required></div></div>
-            <div class="form-row"><div class="form-group"><label for="enrollCategory">Categoría *</label><select id="enrollCategory" name="category" required><option value="">Selecciona categoría</option><option>U4</option><option>U6</option><option>U8</option><option>U10</option><option>U12</option></select></div><div class="form-group"><label for="enrollSede">Sede *</label><select id="enrollSede" name="sede_id" required><option value="">Selecciona sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div></div>
+            <div class="form-row"><div class="form-group"><label for="enrollCategory">Categoría *</label><select id="enrollCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions(seasonYear)}</select></div><div class="form-group"><label for="enrollSede">Sede *</label><select id="enrollSede" name="sede_id" required><option value="">Selecciona sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div></div>
             <div class="form-row">${registrationFields.map(([name, label, type = "text", required = true]) => {
               const control = Array.isArray(type)
                 ? `<select id="enroll-${name}" name="${name}" ${required ? "required" : ""}><option value="">Selecciona una opción</option>${type.map(option => `<option>${option}</option>`).join("")}</select>`

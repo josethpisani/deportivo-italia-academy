@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { state } from "../js/state.js";
 import { loadData, loadSedes, loadSiteContent, saveAthletes, saveConfig, saveTorneos, setCurrentSede } from "../js/api.js";
 import { renderTorneos, renderTorneoDetail } from "../js/views/torneos.js";
+import { renderPublicHome } from "../js/views/public-home.js";
 
 beforeEach(() => {
   globalThis.window = {};
@@ -59,6 +60,26 @@ test("invalid API responses cannot replace site, branch or athlete data", async 
   assert.deepEqual(state.sedes, [{ id: "existing" }]);
   assert.deepEqual(state.siteContent, previousContent);
   assert.ok(state.loadError);
+});
+
+test("public forms roll over birth-year labels at midnight in Panama", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-01T04:59:59Z") });
+  const verifyOptions = (ranges) => {
+    const html = renderPublicHome();
+    const expected = Object.entries(ranges);
+    for (const [id, withTime] of [["enrollCategory", false], ["trialCategory", true]]) {
+      const select = html.match(new RegExp(`<select id="${id}"[^>]*>(.*?)</select>`))?.[1] ?? "";
+      const options = [...select.matchAll(/<option value="(U\d+)">([^<]+)<\/option>/g)];
+      assert.deepEqual(options.map(option => option.slice(1)), expected.map(([category, range]) => {
+        const time = category === "U4" || category === "U6" ? "4:30 PM" : "5:00 PM";
+        return [category, `${category} (${range})${withTime ? ` — ${time}` : ""}`];
+      }));
+    }
+  };
+
+  verifyOptions({ U4: "2022-2023", U6: "2020-2021", U8: "2018-2019", U10: "2016-2017", U12: "2014-2015" });
+  t.mock.timers.tick(1000);
+  verifyOptions({ U4: "2023-2024", U6: "2021-2022", U8: "2019-2020", U10: "2017-2018", U12: "2015-2016" });
 });
 
 test("tournament labels, scores and data attributes treat markup as text", () => {
