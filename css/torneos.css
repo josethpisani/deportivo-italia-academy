@@ -32,6 +32,12 @@
 .juego-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
 .juego-actions .btn-icon.red{color:var(--red);}
 .juego-actions .btn-icon.red:hover{border-color:var(--red);}
+.tournament-guest-panel{margin-top:14px;padding:12px 14px;border:1px solid var(--chalk-dim);border-radius:10px;background:var(--page);}
+.tournament-guest-panel summary{cursor:pointer;color:var(--pitch);font-size:13px;font-weight:800;}
+.tournament-guest-panel label{display:block;margin:10px 0 5px;font-size:13px;font-weight:700;}
+.tournament-guest-panel select{display:block;width:min(100%,380px);padding:9px;border:1px solid var(--chalk-dim);background:#fff;color:var(--ink);border-radius:8px;}
+.tournament-guest-panel p,.tournament-guest-panel h4{margin:8px 0;font-size:13px;}
+.tournament-guest-panel p:empty{display:none;}
 
 /* INSCRITOS */
 .enroll-group{border:1px solid var(--chalk-dim);border-radius:12px;padding:10px 14px;margin-bottom:12px;background:#fff;}

@@ -224,6 +224,17 @@ export function renderAdmin(){
         <h3 class="admin-tournament-roster-title">Atletas inscritos</h3>
         ${rows ? `<ul class="admin-tournament-roster">${rows}</ul>` : '<p class="empty-msg">Aún no hay atletas inscritos.</p>'}
         ${enrollment}
+        ${state.sedes.some(sede => sede.id !== state.currentSede?.id && sede.estado !== "inactiva") ? `<details class="tournament-guest-panel" data-tournament-guests="${tournamentId}">
+          <summary>Inscribir atletas de otra sede</summary>
+          <label for="guest-sede-${tournamentId}">Sede del atleta</label>
+          <select id="guest-sede-${tournamentId}" data-guest-sede>
+            <option value="">Selecciona una sede</option>
+            ${state.sedes.filter(sede => sede.id !== state.currentSede?.id && sede.estado !== "inactiva").map(sede =>
+              `<option value="${escapeHtml(sede.id)}">${escapeHtml(sede.nombre)}</option>`).join("")}
+          </select>
+          <p role="status"></p>
+          <div data-guest-roster></div>
+        </details>` : ""}
       </div>`;
     }).join("");
     if(!yearTorneos.length){

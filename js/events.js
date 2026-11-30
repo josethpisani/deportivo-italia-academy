@@ -193,6 +193,59 @@ export function attachEvents(){
       if (athleteId) setTorneoEnrollment(athleteId, form.dataset.enrollTournament, true);
     };
   });
+  document.querySelectorAll("[data-tournament-guests]").forEach(panel => {
+    const select = panel.querySelector("[data-guest-sede]");
+    const roster = panel.querySelector("[data-guest-roster]");
+    const status = panel.querySelector('[role="status"]');
+    const request = async (athleteSedeId, change) => {
+      const params = new URLSearchParams({ key: "tournament_guests", tournamentId: panel.dataset.tournamentGuests, athleteSedeId });
+      const response = await fetch(`/api/data?${params}`, change ? {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change)
+      } : { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo actualizar la inscripción.");
+      return result;
+    };
+    const refresh = async (change) => {
+      const sede = select.value;
+      roster.replaceChildren();
+      status.textContent = "";
+      if (!sede) return;
+      select.disabled = true;
+      status.textContent = change ? "Guardando inscripción…" : "Buscando atletas…";
+      try {
+        if (change) await request(sede, change);
+        const { candidates } = await request(sede);
+        const enrolled = candidates.filter(athlete => athlete.enrolled);
+        const available = candidates.filter(athlete => !athlete.enrolled);
+        const name = athlete => escapeHtml(`${athlete.nombre} ${athlete.apellido} · ${athlete.categoria}`);
+        roster.innerHTML = `
+          ${enrolled.length ? `<h4>Atletas invitados inscritos</h4><ul class="admin-tournament-roster">${enrolled.map(athlete =>
+            `<li class="admin-tournament-athlete"><strong>${name(athlete)}</strong><button type="button" class="btn-outline" data-remove-guest="${escapeHtml(athlete.id)}">Quitar</button></li>`).join("")}</ul>` : ""}
+          ${available.length ? `<form class="admin-tournament-enrollment">
+            <label>Atleta de la categoría<select name="athlete" required><option value="">Selecciona un atleta</option>
+              ${available.map(athlete => `<option value="${escapeHtml(athlete.id)}">${name(athlete)}</option>`).join("")}
+            </select></label><button class="btn-primary" type="submit">Inscribir</button>
+          </form>` : "<p>No hay otros atletas disponibles en esta categoría.</p>"}`;
+        const form = roster.querySelector("form");
+        if (form) form.onsubmit = event => {
+          event.preventDefault();
+          void refresh({ athleteId: form.elements.athlete.value, enrolled: true });
+        };
+        roster.querySelectorAll("[data-remove-guest]").forEach(button => {
+          button.onclick = () => {
+            if (confirm("¿Quitar a este atleta del torneo?")) void refresh({ athleteId: button.dataset.removeGuest, enrolled: false });
+          };
+        });
+        status.textContent = change ? (change.enrolled ? "Atleta inscrito." : "Inscripción retirada.") : "";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        select.disabled = false;
+      }
+    };
+    select.onchange = () => void refresh();
+  });
   const btnViewGrid = document.getElementById("btnViewGrid");
   if(btnViewGrid) btnViewGrid.onclick = ()=>{ state.athViewMode="grid"; if(window.__render) window.__render(); };
   const btnViewList = document.getElementById("btnViewList");
@@ -860,7 +913,7 @@ export function attachEvents(){
     const hasTournamentStats = tournaments.some(entry => athlete.estadisticas?.[entry.torneoId] || torneos.some(t => t.id === entry.torneoId && tournamentStats(athlete, t).partidosJugados > 0));
     const stats = hasTournamentStats ? { ...tournamentTotals, entrenamientosAsistidos: legacyStats.entrenamientosAsistidos || 0, entrenamientosTotales: legacyStats.entrenamientosTotales || 0 } : legacyStats;
     const attendanceRows = attendance.map(({ date, label, status }) => `<tr><td>${esc(date)}</td><td>${esc(label)}</td><td><span class="portal-status ${String(status).toLowerCase().includes('aus') ? 'negative' : ''}">${esc(status || 'Sin registro')}</span></td></tr>`).join('') || '<tr><td colspan="3">No hay asistencias registradas.</td></tr>';
-    const tournamentRows = tournaments.map(entry => { const torneo = torneos.find(item => String(item.id) === String(entry.torneoId)); const tournamentStats = athlete.estadisticas?.[entry.torneoId] || {}; return `<tr><td>${esc(torneo?.nombre || entry.torneoId || 'Torneo')}</td><td>${esc(torneo?.fecha || entry.fecha || '—')}</td><td>${esc(athlete.becado ? 'Becado' : torneo?.monto == null ? '—' : `$${torneo.monto}`)}</td><td>${esc(`${tournamentStats.goles || 0} goles · ${tournamentStats.asistencias || 0} asistencias`)}</td></tr>`; }).join('') || '<tr><td colspan="4">No participa en torneos registrados.</td></tr>';
+    const tournamentRows = tournaments.filter(entry => !entry.invitado).map(entry => { const torneo = torneos.find(item => String(item.id) === String(entry.torneoId)); const tournamentStats = athlete.estadisticas?.[entry.torneoId] || {}; return `<tr><td>${esc(torneo?.nombre || entry.torneoId || 'Torneo')}</td><td>${esc(torneo?.fecha || entry.fecha || '—')}</td><td>${esc(athlete.becado ? 'Becado' : torneo?.monto == null ? '—' : `$${torneo.monto}`)}</td><td>${esc(`${tournamentStats.goles || 0} goles · ${tournamentStats.asistencias || 0} asistencias`)}</td></tr>`; }).join('') || '<tr><td colspan="4">No participa en torneos registrados.</td></tr>';
     const evaluationRows = renderParentEvaluations(athlete);
     const monthlyRows = payments.map(([month, payment]) => `<tr><td>${esc(month)}</td><td>${esc(payment?.monto ? `$${payment.monto}` : '—')}</td><td><span class="portal-status ${payment?.estado === 'pagado' ? '' : 'negative'}">${esc(payment?.estado || 'pendiente')}</span></td><td>${esc(payment?.fecha || '—')}</td></tr>`).join('') || '<tr><td colspan="4">No hay mensualidades registradas.</td></tr>';
     const uniformRows = renderUniformPayments(athlete);
@@ -966,6 +1019,12 @@ export function attachEvents(){
       const hero = panel.querySelector('.portal-athlete-hero');
       const metrics = panel.querySelector('.portal-metric-grid');
       const targets = { ficha: findSection('información del atleta'), asistencia: findSection('asistencias'), pagos: sections.filter(section => ['mensualidades', 'pagos de torneos', 'pagos de uniformes'].some(label => section.querySelector('h3')?.textContent.toLowerCase().includes(label))), torneos: findSection('calendario de juegos'), evaluaciones: findSection('evaluación mensual'), galeria: findSection('galería') };
+      const tournamentSelect = panel.querySelector("#parentTournamentSelect");
+      if (tournamentSelect) tournamentSelect.onchange = () => {
+        panel.querySelectorAll("[data-parent-tournament]").forEach(section => {
+          section.hidden = section.dataset.parentTournament !== tournamentSelect.value;
+        });
+      };
       const activateSection = sectionName => {
         const showProfile = sectionName === 'ficha';
         if (homeRepresentative) homeRepresentative.style.display = showProfile ? '' : 'none';

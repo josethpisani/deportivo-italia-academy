@@ -51,6 +51,32 @@ test("staff calendar saves games once and parents see only games from enrolled t
   assert.match(brHtml, /Brisas Rival[\s\S]*15:30[\s\S]*U10[\s\S]*Cancha Sur/);
 });
 
+test("tournament invitations are category-scoped and visible to the invited athlete's representative", async () => {
+  const guestQuery = { key: "tournament_guests", tournamentId: "tor-pv", athleteSedeId: BR };
+  const list = cookie => request({ query: guestQuery, cookie });
+  const enroll = (athleteId, enrolled) => request({
+    method: "POST", query: guestQuery, cookie: staffCookie(), body: { athleteId, enrolled }
+  });
+  assert.equal((await list(staffCookie(PV, "staff"))).code, 403);
+  assert.equal((await list(staffCookie(BR))).code, 404);
+  const candidates = await list(staffCookie());
+  assert.deepEqual(candidates.body.candidates, [
+    { id: "ath-br", nombre: "Atleta", apellido: "Prueba BR", categoria: "U8", enrolled: false }
+  ]);
+  assert.equal((await enroll("ath-pv", true)).code, 400);
+  assert.equal((await enroll("ath-br", true)).code, 200);
+  assert.equal((await enroll("ath-br", true)).code, 200);
+  const portal = () => request({ query: { key: "portal_me" }, cookie: parentCookie(BR) });
+  const { athletes, torneos } = (await portal()).body;
+  assert.equal(athletes[0].sede_id, BR);
+  assert.equal(athletes[0].torneos.filter(item => item.invitado).length, 1);
+  const calendar = renderParentGameCalendar(athletes[0], torneos);
+  assert.match(calendar, /Torneo de prueba[\s\S]*Rivales FC/);
+  assert.match(calendar, /data-parent-tournament="1" hidden/);
+  assert.equal((await enroll("ath-br", false)).code, 200);
+  assert.ok((await portal()).body.torneos.every(tournament => tournament.sede_id === BR));
+});
+
 test("database initialization is shared across warm and concurrent requests, with retry on failure", async () => {
   const before = fixture.statements.length;
   const connections = await Promise.all([fixture.provider(), fixture.provider(), fixture.provider()]);

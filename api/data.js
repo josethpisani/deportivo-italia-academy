@@ -432,14 +432,65 @@ return async function handler(req, res) {
 
     async function getParentPortalData(parentId) {
       const athletes = await getParentAthletes(parentId);
-      const tournamentRows = await sql`SELECT value FROM app_data WHERE key = 'torneos'`;
-      const allTorneos = Array.isArray(tournamentRows[0]?.value) ? tournamentRows[0].value : [];
+      const rows = await sql`SELECT key, value FROM app_data WHERE key IN ('torneos', 'tournament_guests')`;
+      const allTorneos = rows.find(row => row.key === 'torneos')?.value || [];
+      const guests = Object.values(rows.find(row => row.key === 'tournament_guests')?.value || {});
+      for (const athlete of athletes) {
+        const own = (Array.isArray(athlete.torneos) ? athlete.torneos : [])
+          .map(link => ({ ...link, tournamentSedeId: athlete.sede_id, invitado: false }));
+        const invitations = guests.filter(guest => guest.athleteId === athlete.id && guest.athleteSedeId === athlete.sede_id &&
+          allTorneos.some(torneo => torneo.id === guest.tournamentId && torneo.sede_id === guest.tournamentSedeId));
+        athlete.torneos = [...own, ...invitations.map(guest => ({
+          torneoId: guest.tournamentId, tournamentSedeId: guest.tournamentSedeId, invitado: true
+        }))];
+      }
       const torneos = allTorneos.filter(torneo => athletes.some(athlete =>
-        (!torneo.sede_id || torneo.sede_id === athlete.sede_id) &&
-        Array.isArray(athlete.torneos) &&
-        athlete.torneos.some(item => String(item.torneoId || item.id || '') === String(torneo.id))
+        athlete.torneos.some(item => String(item.torneoId || item.id || '') === String(torneo.id) &&
+          (!torneo.sede_id || torneo.sede_id === (item.tournamentSedeId || athlete.sede_id)))
       ));
       return { athletes, torneos };
+    }
+
+    if (req.query.key === "tournament_guests" && ["GET", "POST"].includes(req.method)) {
+      res.setHeader("Cache-Control", "private, no-store");
+      const staff = await getStaffSession();
+      if (staff?.role !== "admin") return res.status(403).json({ error: "Acceso de administración requerido." });
+      const { tournamentId, athleteSedeId } = req.query;
+      if (typeof tournamentId !== "string" || typeof athleteSedeId !== "string") {
+        return res.status(400).json({ error: "Selecciona un torneo y una sede." });
+      }
+      const rows = await sql`SELECT key, value FROM app_data WHERE key IN ('torneos', 'athletes', 'tournament_guests')`;
+      const data = Object.fromEntries(rows.map(row => [row.key, row.value]));
+      const tournament = (data.torneos || []).find(item => item.id === tournamentId && item.sede_id === staff.sede_id);
+      if (!tournament) return res.status(404).json({ error: "Torneo no encontrado en tu sede." });
+      const branches = await sql`SELECT id FROM sedes WHERE id = ${athleteSedeId || ""} AND estado = 'activa'`;
+      if (athleteSedeId === staff.sede_id || !branches.length) return res.status(400).json({ error: "Selecciona otra sede activa." });
+      const category = String(tournament.categoria || "").trim().toUpperCase();
+      const athletes = (data.athletes || []).filter(athlete => athlete.sede_id === athleteSedeId);
+      const guests = data.tournament_guests || {};
+      const guestKey = athleteId => JSON.stringify([staff.sede_id, tournamentId, athleteSedeId, athleteId]);
+      const eligible = athlete => category && String(athlete.categoria || "").trim().toUpperCase() === category;
+      if (req.method === "GET") {
+        const candidates = athletes.filter(athlete => eligible(athlete) || Object.hasOwn(guests, guestKey(athlete.id)))
+          .map(({ id, nombre, apellido, categoria }) => ({ id, nombre, apellido, categoria, enrolled: Object.hasOwn(guests, guestKey(id)) }));
+        return res.status(200).json({ candidates });
+      }
+      const { athleteId, enrolled } = req.body || {};
+      const athlete = athletes.find(item => item.id === athleteId);
+      if (!athlete || typeof enrolled !== "boolean" || (enrolled && !eligible(athlete))) {
+        return res.status(400).json({ error: "Selecciona un atleta de la categoría de este torneo." });
+      }
+      const key = guestKey(athlete.id);
+      if (enrolled) {
+        const link = { tournamentId, tournamentSedeId: staff.sede_id, athleteId, athleteSedeId };
+        await sql`
+          INSERT INTO app_data (key, value, updated_at) VALUES ('tournament_guests', ${JSON.stringify({ [key]: link })}::jsonb, NOW())
+          ON CONFLICT (key) DO UPDATE SET value = app_data.value || EXCLUDED.value, updated_at = NOW()
+        `;
+      } else {
+        await sql`UPDATE app_data SET value = value - ${key}::text, updated_at = NOW() WHERE key = 'tournament_guests'`;
+      }
+      return res.status(200).json({ success: true });
     }
 
     if (req.query.key === "portal_gallery" && req.method === "GET") {

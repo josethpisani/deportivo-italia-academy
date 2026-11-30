@@ -1,12 +1,38 @@
 import { escapeHtml } from "./utils.js";
 import { calendarGames, compareGameSchedule, formatGameDate } from "./game-attendance.js";
+import { tournamentStats } from "./tournament-stats.js";
 
 export function renderParentGameCalendar(athlete, tournaments) {
-  const enrolledIds = new Set((Array.isArray(athlete.torneos) ? athlete.torneos : [])
-    .map(link => String(link.torneoId || link.id || "")));
-  const games = calendarGames(tournaments.filter(tournament =>
-    enrolledIds.has(String(tournament.id)) && (!tournament.sede_id || tournament.sede_id === athlete.sede_id)
-  ));
+  const links = Array.isArray(athlete.torneos) ? athlete.torneos : [];
+  const enrolled = tournaments.filter(tournament => links.some(link =>
+    String(link.torneoId || link.id) === String(tournament.id) &&
+    (!tournament.sede_id || tournament.sede_id === (link.tournamentSedeId || athlete.sede_id))
+  )).sort((a, b) => compareGameSchedule(b, a));
+  if (!enrolled.length) return '<p class="portal-empty">El atleta aún no está inscrito en un torneo con calendario.</p>';
+  const label = tournament => [tournament.nombre, tournament.categoria, String(tournament.fecha || tournament.anio || tournament.year || "").slice(0, 4)].filter(Boolean).join(" · ");
+  return `<div class="portal-tournament-selector">
+      <label for="parentTournamentSelect">Torneo del atleta</label>
+      <select id="parentTournamentSelect">${enrolled.map((tournament, index) =>
+        `<option value="${index}">${escapeHtml(label(tournament))}</option>`).join("")}</select>
+    </div>
+    ${enrolled.map((tournament, index) => {
+      const stats = tournamentStats(athlete, tournament);
+      return `<section class="portal-tournament-panel" data-parent-tournament="${index}" ${index ? "hidden" : ""}>
+        <header class="portal-tournament-header">
+          <div><p>${escapeHtml([tournament.categoria, formatGameDate(tournament.fecha)].filter(Boolean).join(" · "))}</p>
+          <h4>${escapeHtml(tournament.nombre || "Torneo")}</h4>
+          ${tournament.descripcion ? `<p>${escapeHtml(tournament.descripcion)}</p>` : ""}</div>
+          <dl><div><dt>Partidos</dt><dd>${escapeHtml(stats.partidosJugados || 0)}</dd></div>
+          <div><dt>Goles</dt><dd>${escapeHtml(stats.goles || 0)}</dd></div>
+          <div><dt>Asistencias</dt><dd>${escapeHtml(stats.asistencias || 0)}</dd></div></dl>
+        </header>
+        ${renderTournamentGames(athlete, tournament)}
+      </section>`;
+    }).join("")}`;
+}
+
+function renderTournamentGames(athlete, tournament) {
+  const games = calendarGames([tournament]);
   const scheduled = games.filter(({ game }) => game.estado !== "jugado")
     .sort((a, b) => compareGameSchedule(a.game, b.game));
   const results = games.filter(({ game }) => game.estado === "jugado")
@@ -16,7 +42,6 @@ export function renderParentGameCalendar(athlete, tournaments) {
       const played = game.estado === "jugado";
       const stats = athlete.juegosStats?.[tournament.id]?.[game.id] || {};
       return `<article class="portal-info-card portal-game">
-        <p class="portal-game-tournament">${escapeHtml(tournament.nombre || "Torneo")}</p>
         <h5>vs. ${escapeHtml(game.rival || "Rival por confirmar")}</h5>
         <dl>
           <div><dt>Fecha</dt><dd>${escapeHtml(formatGameDate(game.fecha))}</dd></div>
@@ -28,7 +53,7 @@ export function renderParentGameCalendar(athlete, tournaments) {
       </article>`;
     }).join("")}</div>` : "";
   return games.length ? section("Juegos por jugar", scheduled) + section("Resultados", results) :
-    '<p class="portal-empty">No hay juegos registrados para los torneos inscritos.</p>';
+    '<p class="portal-empty">Este torneo aún no tiene juegos registrados.</p>';
 }
 
 export function uniformPayments(athlete) {
