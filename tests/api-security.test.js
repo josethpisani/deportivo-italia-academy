@@ -75,6 +75,26 @@ test("tournament invitations are category-scoped and visible to the invited athl
   assert.match(calendar, /data-parent-tournament="1" hidden/);
   assert.equal((await enroll("ath-br", false)).code, 200);
   assert.ok((await portal()).body.torneos.every(tournament => tournament.sede_id === BR));
+
+  const brRoster = (await request({ query: { key: "athletes", sede_id: BR }, cookie: staffCookie(BR) })).body;
+  const updateRoster = value => post({ key: "athletes", sede_id: BR, value }, staffCookie(BR));
+  const younger = { ...brRoster[0], id: "ath-br-u6", categoria: "U6", torneos: [] };
+  const older = { ...brRoster[0], id: "ath-br-u10", categoria: "U10", torneos: [] };
+  const byCategory = { ...guestQuery, category: "U6" };
+  const enrollInCategory = (athleteId, category) => request({
+    method: "POST", query: { ...guestQuery, category }, cookie: staffCookie(), body: { athleteId, enrolled: true }
+  });
+  assert.equal((await updateRoster([...brRoster, younger, older])).code, 200);
+  try {
+    assert.deepEqual((await list(staffCookie())).body.candidates.map(a => a.id), ["ath-br"]);
+    assert.deepEqual((await request({ query: byCategory, cookie: staffCookie() })).body.candidates.map(a => a.id), [younger.id]);
+    assert.equal((await enroll(younger.id, true)).code, 400);
+    assert.equal((await enrollInCategory(older.id, "U10")).code, 400);
+    assert.equal((await enrollInCategory(younger.id, "U6")).code, 200);
+    assert.equal((await enroll(younger.id, false)).code, 200);
+  } finally {
+    assert.equal((await updateRoster(brRoster)).code, 200);
+  }
 });
 
 test("database initialization is shared across warm and concurrent requests, with retry on failure", async () => {

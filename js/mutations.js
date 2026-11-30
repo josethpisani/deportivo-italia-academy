@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { normalizeCategory, tournamentEnrollmentCategories } from "./constants.js";
 import { uid, todayISO } from "./utils.js";
 import { makeAthlete } from "./seed.js";
 import { saveAthletes, saveTorneos, saveConfig } from "./api.js";
@@ -98,7 +99,8 @@ export function setMatricula(athleteId, estado){
 
 export function setTorneoEnrollment(athleteId, torneoId, enrolled){
   const a = state.athletes.find(x=>x.id===athleteId);
-  if (!a || !state.torneos.some(t => t.id === torneoId)) return;
+  const t = state.torneos.find(item => item.id === torneoId);
+  if (!a || !t || (enrolled && !tournamentEnrollmentCategories(t.categoria).includes(normalizeCategory(a.categoria)))) return;
   if (a.torneos.some(t => t.torneoId === torneoId) === enrolled) return;
   if(enrolled) a.torneos.push({ torneoId, fecha: todayISO() });
   else a.torneos = a.torneos.filter(t => t.torneoId !== torneoId);

@@ -4,7 +4,7 @@ import { state } from "./state.js";
 import { attachNewsEvents, imageData, loadNews } from "./news.js";
 import { athletePhoto } from "./athlete-photo.js";
 import { galleryGroups, galleryMedia } from "./gallery.js";
-import { CONTACT_EMAIL } from "./constants.js";
+import { CONTACT_EMAIL, normalizeCategory } from "./constants.js";
 import { ic } from "./icons.js";
 import { toggleAttendance, setMatricula, setTorneoEnrollment, saveObservaciones, setMensualidad, markAllMensualidades, saveStatsGenerales, saveObservacionesStats, saveEvaluacion, deleteEvaluacion, deleteAthlete, deleteJuego, deleteTorneo, updateAthleteCosts, setUniformePago } from "./mutations.js";
 import { openAddAthleteModal, openAddTorneoModal, openEditAthleteModal, openEditTorneoModal, openTorneoStatsModal, openConfigModal, openEditAthleteCostsModal, openJuegoModal, openJuegoStatsModal, openAddSedeModal, openEditSedeModal, openAddGaleriaModal } from "./modals.js";
@@ -187,6 +187,21 @@ export function attachEvents(){
     };
   });
   document.querySelectorAll("[data-enroll-tournament]").forEach(form => {
+    const { category, athleteId: athleteSelect } = form.elements;
+    const submit = form.querySelector('[type="submit"]');
+    const refresh = () => {
+      const candidates = state.athletes.filter(athlete =>
+        normalizeCategory(athlete.categoria) === category.value &&
+        !(athlete.torneos || []).some(link => link.torneoId === form.dataset.enrollTournament)
+      );
+      athleteSelect.replaceChildren(new Option(candidates.length ? "Selecciona un atleta" : "No hay atletas disponibles en esta categoría", ""));
+      candidates.sort((a, b) => `${a.nombre} ${a.apellido}`.localeCompare(`${b.nombre} ${b.apellido}`, "es")).forEach(athlete => {
+        athleteSelect.add(new Option(`${athlete.nombre} ${athlete.apellido}`, athlete.id));
+      });
+      athleteSelect.disabled = submit.disabled = candidates.length === 0;
+    };
+    category.onchange = refresh;
+    refresh();
     form.onsubmit = event => {
       event.preventDefault();
       const athleteId = form.elements.athleteId.value;
@@ -195,10 +210,11 @@ export function attachEvents(){
   });
   document.querySelectorAll("[data-tournament-guests]").forEach(panel => {
     const select = panel.querySelector("[data-guest-sede]");
+    const category = panel.querySelector("[data-guest-category]");
     const roster = panel.querySelector("[data-guest-roster]");
     const status = panel.querySelector('[role="status"]');
     const request = async (athleteSedeId, change) => {
-      const params = new URLSearchParams({ key: "tournament_guests", tournamentId: panel.dataset.tournamentGuests, athleteSedeId });
+      const params = new URLSearchParams({ key: "tournament_guests", tournamentId: panel.dataset.tournamentGuests, athleteSedeId, category: category.value });
       const response = await fetch(`/api/data?${params}`, change ? {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change)
       } : { cache: "no-store" });
@@ -211,7 +227,7 @@ export function attachEvents(){
       roster.replaceChildren();
       status.textContent = "";
       if (!sede) return;
-      select.disabled = true;
+      select.disabled = category.disabled = true;
       status.textContent = change ? "Guardando inscripción…" : "Buscando atletas…";
       try {
         if (change) await request(sede, change);
@@ -241,10 +257,14 @@ export function attachEvents(){
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        select.disabled = false;
+        select.disabled = category.disabled = false;
       }
     };
-    select.onchange = () => void refresh();
+    select.onchange = () => {
+      category.selectedIndex = 0;
+      void refresh();
+    };
+    category.onchange = () => void refresh();
   });
   const btnViewGrid = document.getElementById("btnViewGrid");
   if(btnViewGrid) btnViewGrid.onclick = ()=>{ state.athViewMode="grid"; if(window.__render) window.__render(); };

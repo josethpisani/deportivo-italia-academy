@@ -3,6 +3,7 @@
 
 import { neon } from "@neondatabase/serverless";
 import { registrationFields } from "../js/registration-fields.js";
+import { normalizeCategory, tournamentEnrollmentCategories } from "../js/constants.js";
 import { galleryCategories, galleryVideoMaxBytes, galleryVideoMaxLabel } from "../js/gallery.js";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { identityDocumentTypes, unpackRegistrationUpload } from "../lib/registration-documents.js";
@@ -465,12 +466,14 @@ return async function handler(req, res) {
       if (!tournament) return res.status(404).json({ error: "Torneo no encontrado en tu sede." });
       const branches = await sql`SELECT id FROM sedes WHERE id = ${athleteSedeId || ""} AND estado = 'activa'`;
       if (athleteSedeId === staff.sede_id || !branches.length) return res.status(400).json({ error: "Selecciona otra sede activa." });
-      const category = String(tournament.categoria || "").trim().toUpperCase();
+      const categories = tournamentEnrollmentCategories(tournament.categoria);
+      const category = req.query.category === undefined ? categories[0] : normalizeCategory(req.query.category);
       const athletes = (data.athletes || []).filter(athlete => athlete.sede_id === athleteSedeId);
       const guests = data.tournament_guests || {};
       const guestKey = athleteId => JSON.stringify([staff.sede_id, tournamentId, athleteSedeId, athleteId]);
-      const eligible = athlete => category && String(athlete.categoria || "").trim().toUpperCase() === category;
+      const eligible = athlete => categories.includes(category) && normalizeCategory(athlete.categoria) === category;
       if (req.method === "GET") {
+        if (!categories.includes(category)) return res.status(400).json({ error: "Selecciona la categoría del torneo o una inferior." });
         const candidates = athletes.filter(athlete => eligible(athlete) || Object.hasOwn(guests, guestKey(athlete.id)))
           .map(({ id, nombre, apellido, categoria }) => ({ id, nombre, apellido, categoria, enrolled: Object.hasOwn(guests, guestKey(id)) }));
         return res.status(200).json({ candidates });
@@ -478,7 +481,7 @@ return async function handler(req, res) {
       const { athleteId, enrolled } = req.body || {};
       const athlete = athletes.find(item => item.id === athleteId);
       if (!athlete || typeof enrolled !== "boolean" || (enrolled && !eligible(athlete))) {
-        return res.status(400).json({ error: "Selecciona un atleta de la categoría de este torneo." });
+        return res.status(400).json({ error: "Selecciona un atleta de la categoría elegida. Solo se admiten la del torneo y las inferiores." });
       }
       const key = guestKey(athlete.id);
       if (enrolled) {

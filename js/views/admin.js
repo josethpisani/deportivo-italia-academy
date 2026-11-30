@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { CATEGORIES } from "../constants.js";
+import { CATEGORIES, tournamentEnrollmentCategories } from "../constants.js";
 import { ic } from "../icons.js";
 import { escapeHtml, staffYearAthletes, matchesStaffYear } from "../utils.js";
 import { statPill, badge } from "../render-helpers.js";
@@ -172,7 +172,9 @@ export function renderAdmin(){
   } else if(state.adminTab==="torneos"){
     let torneosHtml = yearTorneos.map(t=>{
       const inscritos = state.athletes.filter(a=>a.torneos.some(at=>at.torneoId===t.id));
-      const disponibles = state.athletes.filter(a=>!a.torneos.some(at=>at.torneoId===t.id));
+      const categories = tournamentEnrollmentCategories(t.categoria);
+      const categoryOptions = categories.map((category, index) =>
+        `<option value="${escapeHtml(category)}">${escapeHtml(category)}${index ? " · Categoría inferior" : " · Categoría del torneo"}</option>`).join("");
       const tournamentId = escapeHtml(t.id);
 
       const rows = inscritos.map(a=>{
@@ -187,12 +189,13 @@ export function renderAdmin(){
           </div>
         </li>`;
       }).join("");
-      const enrollment = disponibles.length ? `<form class="admin-tournament-enrollment" data-enroll-tournament="${tournamentId}">
+      const enrollment = categories.length ? `<form class="admin-tournament-enrollment" data-enroll-tournament="${tournamentId}">
+        <label for="enroll-category-${tournamentId}">Categoría del atleta</label>
+        <select id="enroll-category-${tournamentId}" name="category">${categoryOptions}</select>
         <label for="enroll-${tournamentId}">Agregar atleta</label>
         <div class="admin-tournament-actions">
           <select id="enroll-${tournamentId}" name="athleteId" required>
             <option value="">Seleccionar atleta</option>
-            ${disponibles.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.nombre)} ${escapeHtml(a.apellido)} · ${escapeHtml(a.categoria)}</option>`).join("")}
           </select>
           <button type="submit" class="btn-primary">${ic.plus} Inscribir</button>
         </div>
@@ -224,7 +227,7 @@ export function renderAdmin(){
         <h3 class="admin-tournament-roster-title">Atletas inscritos</h3>
         ${rows ? `<ul class="admin-tournament-roster">${rows}</ul>` : '<p class="empty-msg">Aún no hay atletas inscritos.</p>'}
         ${enrollment}
-        ${state.sedes.some(sede => sede.id !== state.currentSede?.id && sede.estado !== "inactiva") ? `<details class="tournament-guest-panel" data-tournament-guests="${tournamentId}">
+        ${categories.length && state.sedes.some(sede => sede.id !== state.currentSede?.id && sede.estado !== "inactiva") ? `<details class="tournament-guest-panel" data-tournament-guests="${tournamentId}">
           <summary>Inscribir atletas de otra sede</summary>
           <label for="guest-sede-${tournamentId}">Sede del atleta</label>
           <select id="guest-sede-${tournamentId}" data-guest-sede>
@@ -232,6 +235,8 @@ export function renderAdmin(){
             ${state.sedes.filter(sede => sede.id !== state.currentSede?.id && sede.estado !== "inactiva").map(sede =>
               `<option value="${escapeHtml(sede.id)}">${escapeHtml(sede.nombre)}</option>`).join("")}
           </select>
+          <label for="guest-category-${tournamentId}">Categoría del atleta invitado</label>
+          <select id="guest-category-${tournamentId}" data-guest-category>${categoryOptions}</select>
           <p role="status"></p>
           <div data-guest-roster></div>
         </details>` : ""}
