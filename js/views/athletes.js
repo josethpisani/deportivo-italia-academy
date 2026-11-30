@@ -5,7 +5,7 @@ import { ic } from "../icons.js";
 import { escapeHtml, attendanceRate, lastNDates, staffYearAthletes, matchesStaffYear, staffYearRecord } from "../utils.js";
 import { statPill, badge } from "../render-helpers.js";
 import { athletePhoto } from "../athlete-photo.js";
-import { gameAttendanceHistory } from "../game-attendance.js";
+import { gameAttendanceHistory, isTournamentAthlete } from "../game-attendance.js";
 
 function attendGrid(sessions, record, athleteId, type){
   const readOnly = state.athleteReadOnly;
@@ -17,6 +17,18 @@ function attendGrid(sessions, record, athleteId, type){
       ${readOnly ? `<div class="readonly-status ${status === "presente" ? "present" : status === "ausente" ? "absent" : "unmarked"}">${status === "presente" ? "Presente" : status === "ausente" ? "Ausente" : "Sin marcar"}</div>` : `<div class="btns"><button class="ok ${status==="presente"?"on":""}" data-attend="${athleteId}|${type}|${s}|presente">${ic.check}</button><button class="no ${status==="ausente"?"on":""}" data-attend="${athleteId}|${type}|${s}|ausente">${ic.x}</button></div>`}
     </div>`;
   }).join("")}</div>`;
+}
+
+function enrolledTournaments(athlete) {
+  return state.torneos.filter(tournament =>
+    matchesStaffYear(tournament.fecha || tournament.anio || tournament.year, state.staffYear) &&
+    isTournamentAthlete(athlete, tournament)
+  );
+}
+
+function renderTournamentSummary(athlete) {
+  const names = enrolledTournaments(athlete).map(tournament => escapeHtml(tournament.nombre));
+  return `<div class="meta athlete-tournaments">${names.length ? `Torneos: ${names.join(" · ")}` : "Sin torneos inscritos"}</div>`;
 }
 
 export function renderAthleteList(){
@@ -38,22 +50,22 @@ export function renderAthleteList(){
       return `<button class="ath-card" data-open="${a.id}">
         <div class="top">
           <div class="avatar athlete-photo-frame">${athletePhoto(a, state.currentSede?.id)}</div>
-          ${badge(a.matricula.estado, a.matricula.estado==="pagado"?"good":"bad")}
+          ${badge(a.categoria,"neutral")}
         </div>
         <div class="name">${escapeHtml(a.nombre)} ${escapeHtml(a.apellido)}</div>
-        <div class="meta">${a.categoria} · ${a.edad} años</div>
+        <div class="meta">${a.edad} años</div>
         <div class="attend">${ic.activity} Asistencia: ${rate}%</div>
+        ${renderTournamentSummary(a)}
       </button>`;
     }).join("")}</div>`;
   } else {
     const header = `<div class="list-header">
-      <div style="width:32px;flex-shrink:0;"></div>
+      <div style="width:34px;flex-shrink:0;"></div>
       <div class="lh-info">Atleta</div>
       <div class="lh-stats">
-        <div style="min-width:46px;text-align:center;">Edad</div>
-        <div style="min-width:70px;text-align:center;">Asist. %</div>
-        <div style="min-width:72px;text-align:center;">Matrícula</div>
-        <div style="width:20px;"></div>
+        <div class="stat-item">Edad</div>
+        <div class="stat-item stat-attendance">Asist. %</div>
+        <div class="arr"></div>
       </div>
     </div>`;
     const rows = filtered.map(a=>{
@@ -63,11 +75,11 @@ export function renderAthleteList(){
         <div class="info">
           <div class="name">${escapeHtml(a.nombre)} ${escapeHtml(a.apellido)}</div>
           <div class="meta">${a.categoria} · Representante: ${escapeHtml(a.representante)}</div>
+          ${renderTournamentSummary(a)}
         </div>
         <div class="stats">
           <div class="stat-item"><div class="sv">${a.edad}</div><div class="sl">Años</div></div>
-          <div class="stat-item"><div class="sv" style="color:${rate>=70?"var(--green)":rate>=40?"var(--pitch)":"var(--red)"}">${rate}%</div><div class="sl">Asistencia</div></div>
-          <div class="stat-item">${badge(a.matricula.estado, a.matricula.estado==="pagado"?"good":"bad")}</div>
+          <div class="stat-item stat-attendance"><div class="sv" style="color:${rate>=70?"var(--green)":rate>=40?"var(--pitch)":"var(--red)"}">${rate}%</div><div class="sl">Asistencia</div></div>
           <div class="arr">${ic.arr}</div>
         </div>
       </button>`;
@@ -102,6 +114,7 @@ export function renderAthleteList(){
 export function renderAthleteDetail(){
   const a = state.athletes.find(x=>x.id===state.selectedId);
   if(!a) return `<p>Atleta no encontrado.</p>`;
+  const readOnly = state.athleteReadOnly;
   let trainingSessions = [];
   TRAINING_DAYS.forEach(day => { trainingSessions = trainingSessions.concat(lastNDates(3, day)); });
   trainingSessions.sort();
@@ -122,12 +135,12 @@ export function renderAthleteDetail(){
     gamePresent, gameAusente: gameTotal - gamePresent,
   };
 
-  const torneosInscrito = state.torneos.filter(t=> matchesStaffYear(t.fecha || t.anio || t.year, state.staffYear) && a.torneos.some(at=>at.torneoId===t.id));
-  const torneosHtml = torneosInscrito.length ? torneosInscrito.map(t=>{
-    return `<div class="tor-row"><div><div class="tname">${escapeHtml(t.nombre)}</div><div class="tmeta">${t.fecha} · $${t.monto} · Categoría ${t.categoria}</div></div>${badge("Inscrito","good")}</div>`;
+  const torneosInscritos = enrolledTournaments(a);
+  const torneosHtml = torneosInscritos.length ? torneosInscritos.map(t=>{
+    const cost = readOnly ? "" : ` · $${t.monto}`;
+    return `<div class="tor-row"><div><div class="tname">${escapeHtml(t.nombre)}</div><div class="tmeta">${t.fecha}${cost} · Categoría ${t.categoria}</div></div>${badge("Inscrito","good")}</div>`;
   }).join("") : `<p class="empty-msg">Este atleta no está inscrito en ningún torneo.</p>`;
 
-  const torneosInscritos = state.torneos.filter(t=> matchesStaffYear(t.fecha || t.anio || t.year, state.staffYear) && a.torneos.some(at=>at.torneoId===t.id));
   let statsHtml = "";
   if(torneosInscritos.length){
     const statsRows = torneosInscritos.map(t=>{
@@ -162,12 +175,13 @@ export function renderAthleteDetail(){
         <h1 class="dia-title">${escapeHtml(a.nombre)} ${escapeHtml(a.apellido)}</h1>
         <div class="badges-row">
           ${badge(a.categoria,"neutral")}
-          ${badge("Matrícula "+a.matricula.estado, a.matricula.estado==="pagado"?"good":"bad")}
-          ${state.athleteReadOnly ? `<span class="readonly-label">Solo visualización</span>` : `<button class="btn-outline" id="btnEditAthlete">${ic.pencil} Editar</button><button class="btn-outline" id="btnDeleteAthlete" style="color:var(--red);border-color:var(--red);">${ic.x} Eliminar</button><button class="btn-outline" data-edit-costs="${a.id}">${ic.dollar} Costos</button>`}
+          ${readOnly ? `<span class="readonly-label">Solo visualización</span>` : `
+            ${badge("Matrícula "+a.matricula.estado, a.matricula.estado==="pagado"?"good":"bad")}
+            <button class="btn-outline" id="btnEditAthlete">${ic.pencil} Editar</button><button class="btn-outline" id="btnDeleteAthlete" style="color:var(--red);border-color:var(--red);">${ic.x} Eliminar</button><button class="btn-outline" data-edit-costs="${a.id}">${ic.dollar} Costos</button>`}
         </div>
       </div>
     </div>
-    ${state.athleteReadOnly ? "" : `<form id="athletePhotoForm" class="athlete-photo-form">
+    ${readOnly ? "" : `<form id="athletePhotoForm" class="athlete-photo-form">
       <label for="athletePhotoFile">Foto del atleta</label>
       <input id="athletePhotoFile" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
       <button class="btn-primary" type="submit">Guardar foto</button>
@@ -209,9 +223,9 @@ export function renderAthleteDetail(){
         </div>`).join("")}</div>` : '<p class="empty-msg">Sin asistencia a juegos registrada para este año.</p>'}
     </div>
 
-    <div class="section"><h3 class="dia-title">Torneos</h3>${torneosHtml}</div>
+    <div class="section"><h3 class="dia-title">Torneos inscritos</h3>${torneosHtml}</div>
 
-    <div class="section"><h3 class="dia-title">Pagos</h3>
+    ${readOnly ? "" : `<div class="section"><h3 class="dia-title">Pagos</h3>
       <div class="mat-card" style="margin-bottom:10px;">
         <div class="row1"><div class="name">Matrícula</div>${a.becado ? badge("Becado","good") : badge(a.matricula.estado==="pagado"?"Pagado":"Pendiente", a.matricula.estado==="pagado"?"good":"bad")}</div>
         <div class="info">${a.becado ? "Becado" : `Monto: $${a.matricula.monto} · Última fecha: ${a.matricula.fecha}`}</div>
@@ -233,15 +247,15 @@ export function renderAthleteDetail(){
           meses.push(`<div class="attend-cell ${estado==="pagado"?"presente":"ausente"}">
             <div class="date">${label}</div>
             <div style="font-weight:700;font-size:12px;">${a.becado ? "Becado" : `$${monto}`}</div>
-            ${state.athleteReadOnly ? `<div class="readonly-status ${estado === "pagado" ? "present" : "absent"}">${estado === "pagado" ? "Pagado" : "Pendiente"}</div>` : `<div class="btns"><button class="ok ${estado==="pagado"?"on":""}" data-mensualidad="${a.id}|${key}|1">${ic.check}</button><button class="no ${estado==="pendiente"?"on":""}" data-mensualidad="${a.id}|${key}|0">${ic.x}</button></div>`}
+            <div class="btns"><button class="ok ${estado==="pagado"?"on":""}" data-mensualidad="${a.id}|${key}|1">${ic.check}</button><button class="no ${estado==="pendiente"?"on":""}" data-mensualidad="${a.id}|${key}|0">${ic.x}</button></div>
           </div>`);
         }
         return `<div class="attend-grid">${meses.join("")}</div>`;
       })()}
-    </div>
+    </div>`}
 
     <div class="section"><h3 class="dia-title">Observaciones / Notas</h3>
-      ${state.athleteReadOnly ? `<div class="notes-box readonly-notes">${observaciones ? escapeHtml(observaciones) : "Sin observaciones registradas."}</div>` : `<div class="notes-box"><textarea id="observacionesText" rows="5" placeholder="Escribe observaciones o notas sobre este atleta...">${escapeHtml(observaciones)}</textarea><div class="notes-actions"><button class="save-btn" id="btnSaveObs">Guardar notas</button></div></div>`}
+      ${readOnly ? `<div class="notes-box readonly-notes">${observaciones ? escapeHtml(observaciones) : "Sin observaciones registradas."}</div>` : `<div class="notes-box"><textarea id="observacionesText" rows="5" placeholder="Escribe observaciones o notas sobre este atleta...">${escapeHtml(observaciones)}</textarea><div class="notes-actions"><button class="save-btn" id="btnSaveObs">Guardar notas</button></div></div>`}
     </div>
   `;
 }

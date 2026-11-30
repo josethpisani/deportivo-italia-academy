@@ -4,6 +4,8 @@ import { state } from "../js/state.js";
 import { loadData, loadSedes, loadSiteContent, saveAthletes, saveConfig, saveTorneos, setCurrentSede } from "../js/api.js";
 import { renderTorneos, renderTorneoDetail } from "../js/views/torneos.js";
 import { renderPublicHome } from "../js/views/public-home.js";
+import { renderAthleteList, renderAthleteDetail } from "../js/views/athletes.js";
+import { renderAdmin } from "../js/views/admin.js";
 
 beforeEach(() => {
   globalThis.window = {};
@@ -91,5 +93,48 @@ test("tournament labels, scores and data attributes treat markup as text", () =>
     assert.ok(!html.includes(marker));
     assert.ok(!html.includes('" data-injected="yes'));
     assert.ok(html.includes("&lt;em"));
+  }
+});
+
+test("athletes show sports information while administration retains payments in both branches", () => {
+  for (const sedeId of ["sed_panama_viejo", "sed_brisas"]) {
+    setCurrentSede({ id: sedeId });
+    const athlete = {
+      id: "athlete", nombre: "Atleta", apellido: "Ejemplo", categoria: "U10", edad: 9,
+      representante: "Representante", fechaIngreso: "2026-01-10", observaciones: "Nota de entrenamiento",
+      matricula: { estado: "pagado", monto: 123, fecha: "2026-01-10" },
+      asistenciaEntrenamiento: { "2026-03-02|Lunes": "presente", "2026-03-04|Miércoles": "ausente" },
+      torneos: [{ torneoId: "enrolled" }, { torneoId: "previous" }],
+    };
+    state.athletes = [athlete];
+    state.torneos = [
+      { id: "enrolled", nombre: "Copa <Academia>", fecha: "2026-09-12", categoria: "U10", monto: 456 },
+      { id: "previous", nombre: "Copa anterior", fecha: "2025-09-12" },
+      { id: "unrelated", nombre: "Copa sin inscripción", fecha: "2026-09-12" },
+    ];
+    state.activeCategory = "Todos";
+    state.search = "";
+    state.selectedId = athlete.id;
+    state.adminAuth = true;
+    state.athleteReadOnly = true;
+
+    state.athViewMode = "grid";
+    const grid = renderAthleteList();
+    state.athViewMode = "list";
+    const list = renderAthleteList();
+    for (const html of [grid, list, renderAthleteDetail()]) {
+      assert.match(html, /Atleta Ejemplo/);
+      assert.match(html, /50%/);
+      assert.match(html, /Copa &lt;Academia&gt;/);
+      assert.doesNotMatch(html, /Copa anterior|Copa sin inscripción|Matrícula|Mensualidades|\$123|\$456|data-edit-costs|data-attend=/);
+    }
+
+    state.athleteReadOnly = false;
+    const adminDetail = renderAthleteDetail();
+    assert.match(adminDetail, /Matrícula pagado/);
+    assert.match(adminDetail, /\$123/);
+    assert.match(adminDetail, /data-mensualidad=/);
+    state.adminTab = "matriculas";
+    assert.match(renderAdmin(), /data-matricula="athlete\|pagado"/);
   }
 });

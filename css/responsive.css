@@ -96,9 +96,11 @@
 
   /* List view */
   .ath-list-row{padding:10px 12px;gap:10px;}
+  .ath-list .list-header{padding-inline:12px;gap:10px;}
   .ath-list-row .name{font-size:13px;}
-  .ath-list-row .stats{gap:8px;}
-  .ath-list-row .stat-item{min-width:34px;}
+  .ath-list :is(.stats,.lh-stats){gap:8px;}
+  .ath-list .stat-item{width:34px;}
+  .ath-list .stat-attendance{width:58px;}
   .ath-list-row .stat-item .sv{font-size:12px;}
   .ath-list-row .stat-item .sl{font-size:8px;}
 
