@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createDataHandler, createDatabaseProvider } from "../api/data.js";
 import { allowRequest } from "../lib/request-security.js";
-import { renderParentGameCalendar } from "../js/portal-records.js";
+import { renderParentGameCalendar, renderParentUpcomingGames } from "../js/portal-records.js";
 import { apiRequest, testDatabase, PV, BR, parentPV, parentBR, staffCookie, parentCookie, testPassword } from "./helpers/database.js";
 
 let fixture;
@@ -49,6 +49,18 @@ test("staff calendar saves games once and parents see only games from enrolled t
   assert.match(pvHtml, /Rivales FC[\s\S]*15:30[\s\S]*U8[\s\S]*Cancha Central[\s\S]*Visitantes FC/);
   const brHtml = renderParentGameCalendar(br.athletes[0], br.torneos);
   assert.match(brHtml, /Brisas Rival[\s\S]*15:30[\s\S]*U10[\s\S]*Cancha Sur/);
+  const now = new Date("2026-12-06T02:00:00Z");
+  const upcoming = renderParentUpcomingGames(pv.athletes[0], [
+    ...br.torneos,
+    { ...pv.torneos[0], juegos: [
+      ...pv.torneos[0].juegos,
+      { ...game, id: "already-played", rival: "Partido jugado", estado: "jugado" },
+      { ...game, id: "old-date", rival: "Fecha anterior", fecha: "2026-12-04" }
+    ] }
+  ], now);
+  assert.match(upcoming, /Próximos partidos[\s\S]*Rivales FC[\s\S]*Torneo de prueba[\s\S]*Cancha Central[\s\S]*Visitantes FC/);
+  assert.doesNotMatch(upcoming, /Brisas Rival|Partido jugado|Fecha anterior/);
+  assert.match(renderParentUpcomingGames(pv.athletes[0], pv.torneos, new Date("2026-12-06T06:00:00Z")), /no tiene partidos próximos/);
 });
 
 test("tournament invitations are category-scoped and visible to the invited athlete's representative", async () => {
@@ -72,6 +84,7 @@ test("tournament invitations are category-scoped and visible to the invited athl
   assert.equal(athletes[0].torneos.filter(item => item.invitado).length, 1);
   const calendar = renderParentGameCalendar(athletes[0], torneos);
   assert.match(calendar, /Torneo de prueba[\s\S]*Rivales FC/);
+  assert.match(renderParentUpcomingGames(athletes[0], torneos, new Date("2026-12-05T12:00:00Z")), /Rivales FC[\s\S]*Torneo de prueba/);
   assert.match(calendar, /data-parent-tournament="1" hidden/);
   assert.equal((await enroll("ath-br", false)).code, 200);
   assert.ok((await portal()).body.torneos.every(tournament => tournament.sede_id === BR));

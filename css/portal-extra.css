@@ -31,7 +31,7 @@
 .portal-tournament-header dl div{flex:1 0 auto;padding:8px 11px;border:1px solid #ffffff40;border-radius:9px;background:#ffffff12;}
 .portal-tournament-header dt{font-size:11px;color:#e1efff;}
 .portal-tournament-header dd{font-size:19px;font-weight:800;margin:2px 0 0;}
-.portal-game h5{margin:0 0 12px;color:var(--pitch);font-size:17px;}
+.portal-game :is(h4,h5){margin:0 0 12px;color:var(--pitch);font-size:17px;}
 .portal-game dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;}
 .portal-game dl>div{display:grid;gap:3px;}
 .portal-game dd{text-align:left;}

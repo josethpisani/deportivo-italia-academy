@@ -2,12 +2,32 @@ import { escapeHtml } from "./utils.js";
 import { calendarGames, compareGameSchedule, formatGameDate } from "./game-attendance.js";
 import { tournamentStats } from "./tournament-stats.js";
 
-export function renderParentGameCalendar(athlete, tournaments) {
+function enrolledTournaments(athlete, tournaments) {
   const links = Array.isArray(athlete.torneos) ? athlete.torneos : [];
-  const enrolled = tournaments.filter(tournament => links.some(link =>
+  return tournaments.filter(tournament => links.some(link =>
     String(link.torneoId || link.id) === String(tournament.id) &&
     (!tournament.sede_id || tournament.sede_id === (link.tournamentSedeId || athlete.sede_id))
-  )).sort((a, b) => compareGameSchedule(b, a));
+  ));
+}
+
+const panamaDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "America/Panama" });
+
+export function renderParentUpcomingGames(athlete, tournaments, now = new Date()) {
+  const today = panamaDate.format(now);
+  const upcoming = calendarGames(enrolledTournaments(athlete, tournaments))
+    .filter(({ game }) => (!game.estado || game.estado === "pendiente") &&
+      /^\d{4}-\d{2}-\d{2}$/.test(game.fecha) && game.fecha >= today)
+    .sort((a, b) => compareGameSchedule(a.game, b.game));
+
+  return `<section class="portal-info-section" data-parent-upcoming-games>
+    <h3>Próximos partidos</h3>
+    ${upcoming.length ? `<div class="portal-game-grid">${upcoming.map(entry => renderGameCard(athlete, entry, true)).join("")}</div>`
+      : '<p class="portal-empty">Este atleta no tiene partidos próximos programados.</p>'}
+  </section>`;
+}
+
+export function renderParentGameCalendar(athlete, tournaments) {
+  const enrolled = enrolledTournaments(athlete, tournaments).sort((a, b) => compareGameSchedule(b, a));
   if (!enrolled.length) return '<p class="portal-empty">El atleta aún no está inscrito en un torneo con calendario.</p>';
   const label = tournament => [tournament.nombre, tournament.categoria, String(tournament.fecha || tournament.anio || tournament.year || "").slice(0, 4)].filter(Boolean).join(" · ");
   return `<div class="portal-tournament-selector">
@@ -38,22 +58,26 @@ function renderTournamentGames(athlete, tournament) {
   const results = games.filter(({ game }) => game.estado === "jugado")
     .sort((a, b) => compareGameSchedule(b.game, a.game));
   const section = (title, entries) => entries.length ? `<h4 class="portal-game-group-title">${title}</h4>
-    <div class="portal-game-grid">${entries.map(({ game, tournament }) => {
-      const played = game.estado === "jugado";
-      const stats = athlete.juegosStats?.[tournament.id]?.[game.id] || {};
-      return `<article class="portal-info-card portal-game">
-        <h5>vs. ${escapeHtml(game.rival || "Rival por confirmar")}</h5>
-        <dl>
-          <div><dt>Fecha</dt><dd>${escapeHtml(formatGameDate(game.fecha))}</dd></div>
-          <div><dt>Hora de Panamá</dt><dd>${escapeHtml(game.hora || "Por confirmar")}</dd></div>
-          <div><dt>Categoría</dt><dd>${escapeHtml(game.categoria || tournament.categoria || "Por confirmar")}</dd></div>
-          <div><dt>Cancha</dt><dd>${escapeHtml(game.cancha || "Por confirmar")}</dd></div>
-        </dl>
-        ${played ? `<p class="portal-game-result"><strong>Resultado ${escapeHtml(game.marcadorF ?? 0)} – ${escapeHtml(game.marcadorC ?? 0)}</strong><span>${escapeHtml(stats.goles || 0)} goles · ${escapeHtml(stats.asistencias || 0)} asistencias</span></p>` : ""}
-      </article>`;
-    }).join("")}</div>` : "";
+    <div class="portal-game-grid">${entries.map(entry => renderGameCard(athlete, entry)).join("")}</div>` : "";
   return games.length ? section("Juegos por jugar", scheduled) + section("Resultados", results) :
     '<p class="portal-empty">Este torneo aún no tiene juegos registrados.</p>';
+}
+
+function renderGameCard(athlete, { game, tournament }, showTournament = false) {
+  const played = game.estado === "jugado";
+  const stats = athlete.juegosStats?.[tournament.id]?.[game.id] || {};
+  const heading = showTournament ? "h4" : "h5";
+  return `<article class="portal-info-card portal-game">
+    <${heading}>vs. ${escapeHtml(game.rival || "Rival por confirmar")}</${heading}>
+    <dl>
+      ${showTournament ? `<div><dt>Torneo</dt><dd>${escapeHtml(tournament.nombre || "Torneo")}</dd></div>` : ""}
+      <div><dt>Fecha</dt><dd>${escapeHtml(formatGameDate(game.fecha))}</dd></div>
+      <div><dt>Hora de Panamá</dt><dd>${escapeHtml(game.hora || "Por confirmar")}</dd></div>
+      <div><dt>Categoría</dt><dd>${escapeHtml(game.categoria || tournament.categoria || "Por confirmar")}</dd></div>
+      <div><dt>Cancha</dt><dd>${escapeHtml(game.cancha || "Por confirmar")}</dd></div>
+    </dl>
+    ${played ? `<p class="portal-game-result"><strong>Resultado ${escapeHtml(game.marcadorF ?? 0)} – ${escapeHtml(game.marcadorC ?? 0)}</strong><span>${escapeHtml(stats.goles || 0)} goles · ${escapeHtml(stats.asistencias || 0)} asistencias</span></p>` : ""}
+  </article>`;
 }
 
 export function uniformPayments(athlete) {
