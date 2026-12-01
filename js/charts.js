@@ -4,6 +4,24 @@ import { attendanceRate, computeTorneoTeamStats, staffYearAthletes, matchesStaff
 
 const C = { pitch:"#0E4C86", green:"#1FA855", red:"#C23B33", grayBg:"#E1E8EF", ink:"#162233", orange:"#E8922D", purple:"#7B4FD4", teal:"#2BA5AD" };
 const CAT_COLORS = ["#0E4C86","#1FA855","#E8922D","#C23B33","#7B4FD4"];
+let chartLibrary;
+
+function loadChartLibrary() {
+  chartLibrary ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("No se pudo cargar Chart.js."));
+    };
+    document.head.append(script);
+  }).catch(error => {
+    chartLibrary = undefined;
+    console.warn(error.message);
+  });
+  return chartLibrary;
+}
 
 function destroyChart(id){
   window.__charts = window.__charts || {};
@@ -11,11 +29,16 @@ function destroyChart(id){
 }
 
 function makeChart(id, config){
-  window.__charts = window.__charts || {};
-  destroyChart(id);
   const ctx = document.getElementById(id);
-  if(!ctx || typeof Chart === "undefined") return;
-  window.__charts[id] = new Chart(ctx, config);
+  destroyChart(id);
+  if (!ctx) return;
+  if (!window.Chart) {
+    void loadChartLibrary().then(() => {
+      if (window.Chart && document.getElementById(id) === ctx) makeChart(id, config);
+    });
+    return;
+  }
+  window.__charts[id] = new window.Chart(ctx, config);
 }
 
 const doughnutOpts = (title) => ({

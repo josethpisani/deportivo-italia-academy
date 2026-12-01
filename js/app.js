@@ -197,11 +197,15 @@ async function refreshHomeNews() {
 // SPA Navigation helper
 function navigateTo(href) {
   if (href === '/' || href === '/index.html') {
+    if (state.view !== 'public-home') {
+      window.location.assign('/');
+      return;
+    }
     state.academyRevealed = false;
     state.view = 'public-home';
     setRoute('public-home');
-  } else if (href === '/acceso' || href === '/acceso/') {
-    window.location.assign('/acceso');
+  } else if (/^\/acceso\/?(?:\?|$)/.test(href)) {
+    window.location.assign(href);
     return;
   } else if (href === '/portal-padres' || href === '/portal-padres/') {
     // Use a real navigation for the parent portal so the route works even
@@ -267,26 +271,26 @@ async function init() {
     if (document.visibilityState === "visible") void refreshHomeNews();
   });
 
-  // Show public and parent-portal screens immediately; their private data is
-  // loaded only after the initial UI is visible.
   if (['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(route)) {
+    const startup = route === 'public-home' ? Promise.all([loadSedes(), loadSiteContent()])
+      : route === 'portal-padres' ? null : loadSedes();
     render();
     setupGlobalEvents();
     void refreshHomeNews();
-    await loadSedes();
-    await loadSiteContent();
-    if (state.view === route) render();
     window.addEventListener('popstate', () => {
       const nextRoute = parseRoute();
       state.view = nextRoute;
       render();
       void refreshHomeNews();
     });
+    if (startup) {
+      await startup;
+      if (state.view === route) render();
+    }
     return;
   }
 
-  await loadSedes();
-  await loadSiteContent();
+  await Promise.all([loadSedes(), loadSiteContent()]);
   
   // If admin view and no sede selected, redirect to acceso
   if (['home', 'atleta-list', 'asistencia', 'torneos', 'estadisticas', 'evaluaciones', 'admin'].includes(state.view)) {

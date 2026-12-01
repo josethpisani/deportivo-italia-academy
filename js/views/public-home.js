@@ -320,9 +320,9 @@ export function renderPublicHome() {
             ${sedes.map(sede => `
               <article class="sede-card-public">
                 <div class="sede-img-wrapper">
-                  ${sede.codigo === 'BR' || sede.id === 'sed_brisas' ? `<img src="/img/sede-brisas.jpg" alt="Cancha de la sede Brisas" class="sede-img" style="object-position: center 67%" loading="lazy">` :
-                    sede.codigo === 'PV' || sede.id === 'sed_panama_viejo' ? `<img src="/img/panama-viejo.jpg" alt="Sede Panamá Viejo" class="sede-img" loading="lazy" decoding="async">` : sede.imagen_principal
-                    ? `<img src="${escapeHtml(sede.imagen_principal)}" alt="${escapeHtml(sede.nombre)}" class="sede-img">`
+                  ${sede.codigo === 'BR' || sede.id === 'sed_brisas' ? `<img src="/img/sede-brisas.webp" alt="Cancha de la sede Brisas" class="sede-img" style="object-position: center 67%" loading="lazy" decoding="async">` :
+                    sede.codigo === 'PV' || sede.id === 'sed_panama_viejo' ? `<img src="/img/panama-viejo.webp" alt="Sede Panamá Viejo" class="sede-img" loading="lazy" decoding="async">` : sede.imagen_principal
+                    ? `<img src="${escapeHtml(sede.imagen_principal)}" alt="${escapeHtml(sede.nombre)}" class="sede-img" loading="lazy" decoding="async">`
                     : `<div class="sede-img-placeholder">${ic.mapPin}</div>`
                   }
                 </div>

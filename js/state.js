@@ -10,6 +10,7 @@ export const state = {
   // Branch context
   currentSede: null,
   sedes: [],
+  sedesLoading: false,
   
   // Data (filtered by currentSede)
   athletes: [],

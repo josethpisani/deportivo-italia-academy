@@ -21,6 +21,7 @@ async function fetchWithSede(endpoint, options = {}) {
 }
 
 export async function loadSedes() {
+  state.sedesLoading = true;
   try {
     const res = await fetch(`${API}?key=sedes`);
     const sedes = await res.json();
@@ -29,6 +30,8 @@ export async function loadSedes() {
     
   } catch (e) {
     console.warn("Could not load sedes:", e);
+  } finally {
+    state.sedesLoading = false;
   }
 }
 
