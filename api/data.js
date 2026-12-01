@@ -10,6 +10,7 @@ import { identityDocumentTypes, unpackRegistrationUpload } from "../lib/registra
 import { adminReport, reportFile } from "../lib/admin-reports.js";
 import { allowRequest } from "../lib/request-security.js";
 import { branchParentAccounts } from "../lib/parent-access.js";
+import { sendFormReceipt, validReceiptEmail } from "../lib/form-receipts.js";
 
 function hashToken(token) { return createHash("sha256").update(token).digest("hex"); }
 function hashPassword(password, salt = randomBytes(16).toString("hex")) { return `scrypt$${salt}$${scryptSync(password, salt, 64).toString("hex")}`; }
@@ -196,7 +197,15 @@ async function updateSedeRecord(sql, id, updates = {}) {
   }
 }
 
-export function createDataHandler({ getDatabase = getDb } = {}) {
+export function createDataHandler({ getDatabase = getDb, sendReceipt = sendFormReceipt } = {}) {
+  async function notifyReceipt(receipt) {
+    try {
+      return await sendReceipt(receipt);
+    } catch {
+      console.error("[Form receipt] SMTP delivery failed", receipt.kind, receipt.reference);
+      return false;
+    }
+  }
 return async function handler(req, res) {
   // CORS
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -1087,7 +1096,7 @@ return async function handler(req, res) {
         const representativeDocument = isUpload ? value.representative_document_file : null;
         if (!athleteDocument) return res.status(400).json({ error: "Adjunta la cédula del atleta en PDF, JPG o PNG." });
         if (!representativeDocument) return res.status(400).json({ error: "Adjunta la cédula del representante en PDF, JPG o PNG." });
-        const branches = await sql`SELECT id FROM sedes WHERE id = ${targetSedeId || ""} AND estado = 'activa'`;
+        const branches = await sql`SELECT nombre FROM sedes WHERE id = ${targetSedeId || ""} AND estado = 'activa'`;
         if (!branches.length) return res.status(400).json({ error: "Selecciona una sede activa" });
         const age = Number(value?.athlete_age);
         const category = value?.category;
@@ -1116,7 +1125,7 @@ return async function handler(req, res) {
             !["U4", "U6", "U8", "U10", "U12"].includes(category) ||
             !/^\d{4}-\d{2}-\d{2}$/.test(request.birth_date) ||
             !Number.isFinite(birthDate.getTime()) || birthDate.toISOString().slice(0, 10) !== request.birth_date ||
-            birthDate > new Date() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.email) ||
+            birthDate > new Date() || !validReceiptEmail(request.email) ||
             !/^(?:\+?507[\s-]?)?[2-9]\d{3}[\s-]?\d{4}$/.test(request.phone)) {
           return res.status(400).json({ error: "Revisa la edad, categoría, fecha de nacimiento, correo y teléfono" });
         }
@@ -1134,7 +1143,11 @@ return async function handler(req, res) {
             ('representante', ${representativeDocument.mime}::text, ${representativeDocument.data}::text)
           ) AS files(kind, mime, data)
         `;
-        return res.status(201).json({ success: true, id: request.id });
+        const emailSent = await notifyReceipt({
+          kind: "registration", email: request.email, athlete: request.athlete_name, branch: branches[0].nombre,
+          category: request.category, reference: request.id
+        });
+        return res.status(201).json({ success: true, id: request.id, email_sent: emailSent });
       }
 
       // For sedes table
@@ -1194,7 +1207,8 @@ return async function handler(req, res) {
         if (!/^(?:\+?507[\s-]?)?[2-9]\d{3}[\s-]?\d{4}$/.test(String(phone).trim())) {
           return res.status(400).json({ error: "Teléfono inválido para Panamá" });
         }
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+        const recipient = typeof email === "string" ? email.trim() : "";
+        if (!validReceiptEmail(recipient)) {
           return res.status(400).json({ error: "Correo electrónico inválido" });
         }
         if (requestedTime !== categoryTimes[normalizedCategory]) {
@@ -1208,16 +1222,22 @@ return async function handler(req, res) {
           return res.status(400).json({ error: "Las pruebas solo están disponibles los lunes y miércoles" });
         }
         
+        const branches = await sql`SELECT nombre FROM sedes WHERE id = ${targetSedeId} AND estado = 'activa'`;
+        if (!branches.length) return res.status(400).json({ error: "Selecciona una sede activa" });
         const duplicate = await sql`SELECT registration_code FROM trial_requests WHERE LOWER(TRIM(athlete_name)) = LOWER(TRIM(${athlete_name})) AND sede_id = ${targetSedeId} AND preferred_date = ${requestedDate} LIMIT 1`;
         if (duplicate.length) return res.status(409).json({ error: "Ya existe una práctica de prueba para este atleta en esa fecha y sede", registration_code: duplicate[0].registration_code });
         const registrationCode = `PRUEBA-${requestedDate.slice(0, 4)}-${Date.now().toString(36).toUpperCase()}`;
         
         await sql`
           INSERT INTO trial_requests (representative_name, athlete_name, athlete_age, category, email, phone, sede_id, preferred_date, preferred_time_slot, test_date, test_time, age_category, registration_code, notes, created_at, updated_at)
-          VALUES (${representative_name}, ${athlete_name}, ${Number(athlete_age)}, ${normalizedCategory}, ${email}, ${phone}, ${targetSedeId}, ${requestedDate}, ${requestedTime}, ${requestedDate}, ${requestedTime}, ${normalizedCategory}, ${registrationCode}, ${notes || ''}, NOW(), NOW())
+          VALUES (${representative_name}, ${athlete_name}, ${Number(athlete_age)}, ${normalizedCategory}, ${recipient}, ${phone}, ${targetSedeId}, ${requestedDate}, ${requestedTime}, ${requestedDate}, ${requestedTime}, ${normalizedCategory}, ${registrationCode}, ${notes || ''}, NOW(), NOW())
         `;
         
-        return res.status(201).json({ success: true, registration_code: registrationCode, request: { ...value, athlete_age: Number(athlete_age), category: normalizedCategory, test_date: requestedDate, test_time: requestedTime, registration_code: registrationCode, status: "pendiente" } });
+        const emailSent = await notifyReceipt({
+          kind: "trial", email: recipient, athlete: athlete_name, branch: branches[0].nombre,
+          category: normalizedCategory, reference: registrationCode, date: requestedDate, time: requestedTime
+        });
+        return res.status(201).json({ success: true, email_sent: emailSent, registration_code: registrationCode, request: { ...value, athlete_age: Number(athlete_age), category: normalizedCategory, test_date: requestedDate, test_time: requestedTime, registration_code: registrationCode, status: "pendiente" } });
       }
 
       // Site content is global; operational data is isolated by sede.

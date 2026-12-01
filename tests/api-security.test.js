@@ -256,12 +256,51 @@ function registrationUpload(value, size = 64) {
   return { body: Buffer.concat([length, header, file, file]), file };
 }
 
+test("trial receipt attempts delivery after saving and SMTP failure preserves the request", async () => {
+  let receipt;
+  const handler = createDataHandler({ getDatabase: fixture.provider, sendReceipt: async value => {
+    receipt = value;
+    throw Error("SMTP unavailable");
+  } });
+  const value = {
+    representative_name: "Representante Prueba", athlete_name: "Atleta Prueba Correo",
+    athlete_age: 7, category: "U8", email: " parent+trial@example.invalid ", phone: "60000000",
+    sede_id: PV, test_date: "2026-12-07", test_time: "17:00"
+  };
+  const submit = fields => apiRequest(handler, { method: "POST", body: { key: "trial_requests", value: fields }, ip: "127.0.0.5" });
+  assert.equal((await submit({ ...value, email: "one@example.com,two@example.com" })).code, 400);
+  assert.equal(receipt, undefined);
+  const result = await submit(value);
+  assert.equal(result.code, 201);
+  assert.equal(result.body.email_sent, false);
+  assert.equal(receipt.email, value.email.trim());
+  assert.equal(receipt.date, value.test_date);
+  assert.equal(receipt.time, value.test_time);
+  assert.equal(receipt.reference, result.body.registration_code);
+  const saved = await fixture.sql`SELECT email FROM trial_requests WHERE registration_code = ${receipt.reference}`;
+  assert.equal(saved[0].email, receipt.email);
+  receipt = undefined;
+  assert.equal((await submit(value)).code, 409);
+  assert.equal(receipt, undefined);
+});
+
 test("registration attachments, acceptance, first activation and document downloads work together", async () => {
   const value = { sede_id: PV, athlete_document: "TEST-000", gender: "Masculino", birth_date: "2019-01-01", address: "Dirección de prueba", school: "Colegio de prueba", shirt_size: "8", shorts_size: "8", athlete_name: "Niño Prueba", representative_name: "Representante Prueba", phone: "60000000", email: "registration@example.invalid", athlete_age: 7, category: "U8" };
   const { body, file } = registrationUpload(value);
-  const submitted = await request({ method: "POST", query: { key: "registration_upload" }, body });
+  let receipt;
+  const handler = createDataHandler({ getDatabase: fixture.provider, sendReceipt: async value => {
+    receipt = value;
+    return true;
+  } });
+  const submitted = await apiRequest(handler, { method: "POST", query: { key: "registration_upload" }, body });
   assert.equal(submitted.code, 201);
   const id = submitted.body.id;
+  assert.equal(submitted.body.email_sent, true);
+  assert.deepEqual(receipt, {
+    kind: "registration", email: value.email, athlete: value.athlete_name,
+    branch: (await fixture.sql`SELECT nombre FROM sedes WHERE id = ${PV}`)[0].nombre,
+    category: value.category, reference: id
+  });
   const accepted = await post({ key: "registration_admin", action: "accept", request_id: id });
   assert.equal(accepted.code, 200);
   assert.equal((await post({ key: "registration_admin", action: "accept", request_id: id })).code, 409);

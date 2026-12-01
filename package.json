@@ -13,7 +13,8 @@
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
     "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.9"
+    "jspdf-autotable": "^5.0.9",
+    "nodemailer": "10.6.2"
   },
   "engines": {
     "node": "24.x"

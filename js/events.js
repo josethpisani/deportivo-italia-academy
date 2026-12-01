@@ -563,7 +563,8 @@ export function attachEvents(){
       enrollmentForm.reset();
       enrollmentForm.style.display = 'none';
       document.getElementById('enrollmentSuccess').style.display = 'block';
-      document.getElementById('enrollmentConfirmation').textContent = `Solicitud ${result.id} recibida para ${data.athlete_name}. Te contactaremos pronto.`;
+      const receipt = result.email_sent ? ' Enviamos la confirmación a tu correo.' : '';
+      document.getElementById('enrollmentConfirmation').textContent = `Solicitud ${result.id} recibida para ${data.athlete_name}. Te contactaremos pronto.${receipt}`;
     } catch (err) {
       alert(err.message || 'No se pudo enviar la solicitud. Intenta nuevamente.');
     } finally {
@@ -723,7 +724,10 @@ export function attachEvents(){
         const result = await res.json();
         if (result.success) {
           const confirmation = document.getElementById('trialConfirmation');
-          if (confirmation) confirmation.textContent = `Código: ${result.registration_code} · Atleta: ${data.athlete_name} · ${data.category} · Sede: ${trialSede?.options[trialSede.selectedIndex]?.text || data.sede_id} · Fecha: ${data.test_date} · Hora: ${data.test_time === '16:30' ? '4:30 PM' : '5:00 PM'} · Representante: ${data.representative_name} · Teléfono: ${data.phone} · Correo: ${data.email}`;
+          if (confirmation) {
+            const receipt = result.email_sent ? ' · Confirmación enviada por correo' : '';
+            confirmation.textContent = `Código: ${result.registration_code} · Atleta: ${data.athlete_name} · ${data.category} · Sede: ${trialSede?.options[trialSede.selectedIndex]?.text || data.sede_id} · Fecha: ${data.test_date} · Hora: ${data.test_time === '16:30' ? '4:30 PM' : '5:00 PM'} · Representante: ${data.representative_name} · Teléfono: ${data.phone} · Correo: ${data.email}${receipt}`;
+          }
           document.getElementById("stepForm").style.display = 'none';
           document.getElementById("modalSuccess").style.display = 'block';
         } else {
