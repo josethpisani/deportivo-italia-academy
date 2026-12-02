@@ -1,4 +1,4 @@
-export const CATEGORIES = ["U4","U6","U8","U10","U12"];
+export const CATEGORIES = ["U4","U6","U8","U10","U12","U14"];
 export const normalizeCategory = category => String(category || "").trim().toUpperCase();
 const seasonYearFormat = new Intl.DateTimeFormat("es-PA", { year: "numeric", timeZone: "America/Panama" });
 

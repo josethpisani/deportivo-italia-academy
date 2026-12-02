@@ -3,7 +3,7 @@ import { CATEGORIES } from "./constants.js";
 import { attendanceRate, computeTorneoTeamStats, staffYearAthletes, matchesStaffYear, staffYearRecord } from "./utils.js";
 
 const C = { pitch:"#0E4C86", green:"#1FA855", red:"#C23B33", grayBg:"#E1E8EF", ink:"#162233", orange:"#E8922D", purple:"#7B4FD4", teal:"#2BA5AD" };
-const CAT_COLORS = ["#0E4C86","#1FA855","#E8922D","#C23B33","#7B4FD4"];
+const CAT_COLORS = ["#0E4C86","#1FA855","#E8922D","#C23B33","#7B4FD4","#137D85"];
 let chartLibrary;
 
 function loadChartLibrary() {

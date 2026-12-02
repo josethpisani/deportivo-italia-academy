@@ -79,9 +79,9 @@ test("public forms roll over birth-year labels at midnight in Panama", (t) => {
     }
   };
 
-  verifyOptions({ U4: "2022-2023", U6: "2020-2021", U8: "2018-2019", U10: "2016-2017", U12: "2014-2015" });
+  verifyOptions({ U4: "2022-2023", U6: "2020-2021", U8: "2018-2019", U10: "2016-2017", U12: "2014-2015", U14: "2012-2013" });
   t.mock.timers.tick(1000);
-  verifyOptions({ U4: "2023-2024", U6: "2021-2022", U8: "2019-2020", U10: "2017-2018", U12: "2015-2016" });
+  verifyOptions({ U4: "2023-2024", U6: "2021-2022", U8: "2019-2020", U10: "2017-2018", U12: "2015-2016", U14: "2013-2014" });
 });
 
 test("tournament labels, scores and data attributes treat markup as text", () => {

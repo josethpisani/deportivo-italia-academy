@@ -1,10 +1,10 @@
-import { CATEGORIES, FIRST_NAMES, LAST_NAMES } from "./constants.js";
+import { FIRST_NAMES, LAST_NAMES } from "./constants.js";
 import { uid, todayISO } from "./utils.js";
 
 export function makeAthlete(category, idx){
   const fn = FIRST_NAMES[(idx*3+category.length) % FIRST_NAMES.length];
   const ln = LAST_NAMES[(idx*5+2) % LAST_NAMES.length];
-  const ageBase = {U4:3,U6:5,U8:7,U10:9,U12:11}[category];
+  const ageBase = Number(category.slice(1)) - 1;
   return {
     id: uid("ath"),
     nombre: fn, apellido: ln, categoria: category,

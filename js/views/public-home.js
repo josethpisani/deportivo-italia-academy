@@ -4,7 +4,7 @@ import { escapeHtml, sedeDisplayName } from "../utils.js";
 import { CATEGORIES, CONTACT_EMAIL, CONTACT_WHATSAPP_URL, categoryWithBirthYears } from "../constants.js";
 import { registrationFields } from "../registration-fields.js";
 import { renderNews } from "../news.js";
-import { formatTrialTime, trialTimeForCategory } from "../trial-date-time.js";
+import { MAX_TRIAL_AGE, formatTrialTime, trialTimeForCategory } from "../trial-date-time.js";
 
 const sponsors = [
   { name: "Sportza", logo: "patrocinante-sportza.png" },
@@ -172,7 +172,7 @@ export function renderPublicHome() {
             </div>
             <div class="form-step" id="stepForm" style="display:none">
               <h3 id="trialDetailsTitle" tabindex="-1" aria-describedby="trialSummary">${ic.users} Paso 2: Datos del representante y atleta</h3>
-              <div class="form-row"><div class="form-group"><label for="athleteName">${ic.users} Nombre completo del atleta *</label><input type="text" id="athleteName" name="athleteName" required></div><div class="form-group"><label for="athleteAge">${ic.users} Edad *</label><input type="number" id="athleteAge" name="athlete_age" min="3" max="12" required></div></div>
+              <div class="form-row"><div class="form-group"><label for="athleteName">${ic.users} Nombre completo del atleta *</label><input type="text" id="athleteName" name="athleteName" required></div><div class="form-group"><label for="athleteAge">${ic.users} Edad *</label><input type="number" id="athleteAge" name="athlete_age" min="3" max="${MAX_TRIAL_AGE}" required></div></div>
               <div class="form-group"><label for="repName">${ic.users} Nombre completo del representante *</label><input type="text" id="repName" name="repName" required></div>
               <div class="form-row"><div class="form-group"><label for="trialEmail">${ic.mail} Correo *</label><input type="email" id="trialEmail" name="email" required></div><div class="form-group"><label for="trialPhone">${ic.phone} Teléfono *</label><input type="tel" id="trialPhone" name="phone" pattern="(?:\\+?507[\\s-]?)?[2-9][0-9]{3}[\\s-]?[0-9]{4}" title="Ejemplo: +507 6000-0000" required></div></div>
               <div class="form-group"><label for="trialNotes">Observaciones / comentarios</label><textarea id="trialNotes" name="notes" rows="3"></textarea></div>

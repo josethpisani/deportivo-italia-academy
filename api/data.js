@@ -3,7 +3,8 @@
 
 import { neon } from "@neondatabase/serverless";
 import { registrationFields } from "../js/registration-fields.js";
-import { currentSeasonYear, normalizeCategory, tournamentEnrollmentCategories } from "../js/constants.js";
+import { CATEGORIES, currentSeasonYear, normalizeCategory, tournamentEnrollmentCategories } from "../js/constants.js";
+import { MAX_TRIAL_AGE, trialTimeForCategory } from "../js/trial-date-time.js";
 import { galleryCategories, galleryVideoMaxBytes, galleryVideoMaxLabel } from "../js/gallery.js";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { identityDocumentTypes, unpackRegistrationUpload } from "../lib/registration-documents.js";
@@ -1027,7 +1028,7 @@ return async function handler(req, res) {
         }
         const birthDate = new Date(request.birth_date + "T00:00:00Z");
         if (!Number.isInteger(age) || age < 3 || age > 18 ||
-            !["U4", "U6", "U8", "U10", "U12"].includes(category) ||
+            !CATEGORIES.includes(category) ||
             !/^\d{4}-\d{2}-\d{2}$/.test(request.birth_date) ||
             !Number.isFinite(birthDate.getTime()) || birthDate.toISOString().slice(0, 10) !== request.birth_date ||
             birthDate > new Date() || !validReceiptEmail(request.email) ||
@@ -1092,19 +1093,19 @@ return async function handler(req, res) {
         const { representative_name, athlete_name, athlete_age, category, email, phone, sede_id: bodySedeId, preferred_date, test_date, preferred_time_slot, test_time, age_category, notes } = value;
         const targetSedeId = bodySedeId || sede_id;
         const requestedDate = test_date || preferred_date;
-        const normalizedCategory = String(category || "").toUpperCase();
-        const categoryTimes = { U4: "16:30", U6: "16:30", U8: "17:00", U10: "17:00", U12: "17:00" };
-        const requestedTime = test_time || preferred_time_slot || categoryTimes[normalizedCategory];
+        const normalizedCategory = normalizeCategory(category);
+        const categoryTime = trialTimeForCategory(normalizedCategory);
+        const requestedTime = test_time || preferred_time_slot || categoryTime;
         
         if (!representative_name || !athlete_name || !targetSedeId || !requestedDate || !normalizedCategory || !requestedTime || athlete_age === undefined || athlete_age === null || !email || !phone) {
           return res.status(400).json({ error: "Missing required fields for trial request" });
         }
 
-        if (!Object.prototype.hasOwnProperty.call(categoryTimes, normalizedCategory)) {
-          return res.status(400).json({ error: "Categoría inválida. Use U4, U6, U8, U10 o U12" });
+        if (!CATEGORIES.includes(normalizedCategory)) {
+          return res.status(400).json({ error: `Categoría inválida. Usa una de estas categorías: ${CATEGORIES.join(", ")}` });
         }
-        if (Number(athlete_age) < 3 || Number(athlete_age) > 12 || !Number.isInteger(Number(athlete_age))) {
-          return res.status(400).json({ error: "La edad debe ser un número entero entre 3 y 12" });
+        if (Number(athlete_age) < 3 || Number(athlete_age) > MAX_TRIAL_AGE || !Number.isInteger(Number(athlete_age))) {
+          return res.status(400).json({ error: `La edad debe ser un número entero entre 3 y ${MAX_TRIAL_AGE}` });
         }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || !/^\d{2}:\d{2}$/.test(requestedTime)) {
           return res.status(400).json({ error: "Fecha u horario inválido" });
@@ -1116,8 +1117,8 @@ return async function handler(req, res) {
         if (!validReceiptEmail(recipient)) {
           return res.status(400).json({ error: "Correo electrónico inválido" });
         }
-        if (requestedTime !== categoryTimes[normalizedCategory]) {
-          return res.status(400).json({ error: `El horario de ${normalizedCategory} debe ser ${categoryTimes[normalizedCategory]}` });
+        if (requestedTime !== categoryTime) {
+          return res.status(400).json({ error: `El horario de ${normalizedCategory} debe ser ${categoryTime}` });
         }
         
         // Validate date is Monday (1) or Wednesday (3)
@@ -1227,11 +1228,11 @@ return async function handler(req, res) {
         const category = String(next.category || '').toUpperCase();
         const testDate = next.test_date || next.preferred_date;
         const testTime = next.test_time || next.preferred_time_slot;
-        if (updates.category !== undefined && !["U4", "U6", "U8", "U10", "U12"].includes(category)) {
+        if (updates.category !== undefined && !CATEGORIES.includes(category)) {
           return res.status(400).json({ error: "Categoría inválida" });
         }
-        if (updates.athlete_age !== undefined && (!Number.isInteger(Number(next.athlete_age)) || Number(next.athlete_age) < 3 || Number(next.athlete_age) > 12)) {
-          return res.status(400).json({ error: "La edad debe estar entre 3 y 12 años" });
+        if (updates.athlete_age !== undefined && (!Number.isInteger(Number(next.athlete_age)) || Number(next.athlete_age) < 3 || Number(next.athlete_age) > MAX_TRIAL_AGE)) {
+          return res.status(400).json({ error: `La edad debe estar entre 3 y ${MAX_TRIAL_AGE} años` });
         }
         if (updates.test_date !== undefined || updates.preferred_date !== undefined) {
           const weekday = new Date(`${testDate}T12:00:00`).getDay();

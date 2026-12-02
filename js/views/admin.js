@@ -414,7 +414,7 @@ export function renderAdmin(){
     const weekKey = weekStart.toISOString().slice(0, 10);
     const todayCount = requests.filter(r => (r.test_date || r.preferred_date) === todayKey).length;
     const weekCount = requests.filter(r => (r.test_date || r.preferred_date) >= weekKey && (r.test_date || r.preferred_date) <= todayKey).length;
-    const categoryCounts = ['U4','U6','U8','U10','U12'].map(category => `${category}: ${requests.filter(r => (r.category || '').toUpperCase() === category).length}`).join(' · ');
+    const categoryCounts = CATEGORIES.map(category => `${category}: ${requests.filter(r => (r.category || '').toUpperCase() === category).length}`).join(' · ');
     const calendarGroups = {};
     requests.forEach(r => { const date = r.test_date || r.preferred_date; if (date) (calendarGroups[date] ||= []).push(r); });
     const calendarHtml = Object.keys(calendarGroups).sort().map(date => `<div class="trial-calendar-day"><strong>${new Date(`${date}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</strong>${calendarGroups[date].sort((a,b) => String(a.test_time || a.preferred_time_slot).localeCompare(String(b.test_time || b.preferred_time_slot))).map(r => `<span>${r.test_time || r.preferred_time_slot} — ${escapeHtml(r.athlete_name)} — ${escapeHtml(r.category || '')}</span>`).join('')}</div>`).join('') || '<p class="empty-msg">No hay pruebas programadas.</p>';
@@ -478,7 +478,7 @@ export function renderAdmin(){
             ${state.sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}
           </select>
           <input type="search" id="filterSearch" class="filter-input" placeholder="Buscar atleta, representante o teléfono">
-          <select id="filterCategory" class="filter-select"><option value="">Todas las categorías</option>${['U4','U6','U8','U10','U12'].map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+          <select id="filterCategory" class="filter-select"><option value="">Todas las categorías</option>${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
           <input type="date" id="filterDate" class="filter-input" title="Fecha exacta">
           <input type="date" id="filterDateFrom" class="filter-input" title="Desde">
           <input type="date" id="filterDateTo" class="filter-input" title="Hasta">

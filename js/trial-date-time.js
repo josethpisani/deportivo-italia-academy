@@ -1,3 +1,5 @@
+export const MAX_TRIAL_AGE = 14;
+
 const trialDateFormat = new Intl.DateTimeFormat("es-PA", {
   weekday: "long",
   day: "numeric",

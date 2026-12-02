@@ -92,7 +92,7 @@ test("tournament invitations are category-scoped and visible to the invited athl
   const brRoster = (await request({ query: { key: "athletes", sede_id: BR }, cookie: staffCookie(BR) })).body;
   const updateRoster = value => post({ key: "athletes", sede_id: BR, value }, staffCookie(BR));
   const younger = { ...brRoster[0], id: "ath-br-u6", categoria: "U6", torneos: [] };
-  const older = { ...brRoster[0], id: "ath-br-u10", categoria: "U10", torneos: [] };
+  const older = { ...brRoster[0], id: "ath-br-u14", categoria: "U14", torneos: [] };
   const byCategory = { ...guestQuery, category: "U6" };
   const enrollInCategory = (athleteId, category) => request({
     method: "POST", query: { ...guestQuery, category }, cookie: staffCookie(), body: { athleteId, enrolled: true }
@@ -102,7 +102,7 @@ test("tournament invitations are category-scoped and visible to the invited athl
     assert.deepEqual((await list(staffCookie())).body.candidates.map(a => a.id), ["ath-br"]);
     assert.deepEqual((await request({ query: byCategory, cookie: staffCookie() })).body.candidates.map(a => a.id), [younger.id]);
     assert.equal((await enroll(younger.id, true)).code, 400);
-    assert.equal((await enrollInCategory(older.id, "U10")).code, 400);
+    assert.equal((await enrollInCategory(older.id, "U14")).code, 400);
     assert.equal((await enrollInCategory(younger.id, "U6")).code, 200);
     assert.equal((await enroll(younger.id, false)).code, 200);
   } finally {
@@ -271,11 +271,12 @@ test("trial receipt attempts delivery after saving and SMTP failure preserves th
   } });
   const value = {
     representative_name: "Representante Prueba", athlete_name: "Atleta Prueba Correo",
-    athlete_age: 7, category: "U8", email: " parent+trial@example.invalid ", phone: "60000000",
+    athlete_age: 14, category: "U14", email: " parent+trial@example.invalid ", phone: "60000000",
     sede_id: PV, test_date: "2026-12-07", test_time: "17:00"
   };
   const submit = fields => apiRequest(handler, { method: "POST", body: { key: "trial_requests", value: fields }, ip: "127.0.0.5" });
   assert.equal((await submit({ ...value, email: "one@example.com,two@example.com" })).code, 400);
+  assert.equal((await submit({ ...value, athlete_age: 15 })).code, 400);
   assert.equal(receipt, undefined);
   const result = await submit(value);
   assert.equal(result.code, 201);
@@ -285,8 +286,14 @@ test("trial receipt attempts delivery after saving and SMTP failure preserves th
   assert.equal(receipt.time, value.test_time);
   assert.equal(receipt.reference, result.body.registration_code);
   assert.match(result.body.registration_code, /^\d{4}-0000000001$/);
-  const saved = await fixture.sql`SELECT email FROM trial_requests WHERE registration_code = ${receipt.reference}`;
+  const saved = await fixture.sql`SELECT id, email, category, athlete_age FROM trial_requests WHERE registration_code = ${receipt.reference}`;
   assert.equal(saved[0].email, receipt.email);
+  assert.equal(saved[0].category, "U14");
+  assert.equal(saved[0].athlete_age, 14);
+  const edited = await request({ method: "PUT", cookie: staffCookie(), body: {
+    key: "trial_requests", itemId: saved[0].id, sede_id: PV, updates: { category: "U14", athlete_age: 13 }
+  } });
+  assert.equal(edited.code, 200);
   receipt = undefined;
   assert.equal((await submit(value)).code, 409);
   assert.equal(receipt, undefined);
@@ -326,7 +333,7 @@ test("news returns a cacheable WebP cover separately and retains it when editing
 });
 
 test("registration attachments, acceptance, first activation and document downloads work together", async () => {
-  const value = { sede_id: PV, athlete_document: "TEST-000", gender: "Masculino", birth_date: "2019-01-01", address: "Dirección de prueba", school: "Colegio de prueba", shirt_size: "8", shorts_size: "8", athlete_name: "Niño Prueba", representative_name: "Representante Prueba", phone: "60000000", email: "registration@example.invalid", athlete_age: 7, category: "U8" };
+  const value = { sede_id: PV, athlete_document: "TEST-000", gender: "Masculino", birth_date: "2013-01-01", address: "Dirección de prueba", school: "Colegio de prueba", shirt_size: "8", shorts_size: "8", athlete_name: "Niño Prueba", representative_name: "Representante Prueba", phone: "60000000", email: "registration@example.invalid", athlete_age: 13, category: "U14" };
   const { body, file } = registrationUpload(value);
   let receipt;
   const handler = createDataHandler({ getDatabase: fixture.provider, sendReceipt: async value => {
@@ -357,6 +364,7 @@ test("registration attachments, acceptance, first activation and document downlo
   assert.equal(login.code, 200);
   assert.equal(login.body.athletes.length, 1);
   assert.equal(login.body.athletes[0].nombre, "Niño");
+  assert.equal(login.body.athletes[0].categoria, "U14");
   for (const kind of ["atleta", "representante"]) {
     const query = { key: "registration_document", id, kind };
     const document = await request({ query, cookie: staffCookie() });
