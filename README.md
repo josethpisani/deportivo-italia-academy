@@ -55,6 +55,16 @@ deportivo-italia-academy/
 
 ## Despliegue rapido
 
+### Preparar el esquema de la API
+
+En una base de datos nueva, ejecuta [la migración del esquema](migrations/001-api-schema.sql) con PostgreSQL antes de desplegar la API. En PowerShell, con la conexión del entorno seleccionado ya configurada en `DATABASE_URL`:
+
+```powershell
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f migrations/001-api-schema.sql
+```
+
+La migración es transaccional y conserva los registros existentes. Las credenciales de Staff se provisionan por separado.
+
 ### 1. Crear base de datos en Neon
 1. Ve a [dashboard.neon.tech](https://dashboard.neon.tech)
 2. "New Project" → nombre: `deportivo-italia-academy`

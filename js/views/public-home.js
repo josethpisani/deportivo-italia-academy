@@ -376,10 +376,7 @@ export function renderPublicHome() {
               <div class="redes-sociales">
                 <h4>Síguenos</h4>
                 <div class="social-links">
-                  <a href="#" class="social-link" aria-label="Facebook">${ic.facebook}</a>
                   <a href="${instagramUrl}" class="social-link" target="_blank" rel="noopener noreferrer" aria-label="Instagram">${ic.instagram}</a>
-                  <a href="#" class="social-link" aria-label="YouTube">${ic.youtube}</a>
-                  <a href="#" class="social-link" aria-label="Twitter">${ic.twitter}</a>
                 </div>
               </div>
             </div>

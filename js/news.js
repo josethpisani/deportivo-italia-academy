@@ -23,9 +23,10 @@ export async function loadNews() {
   state.news = await requestNews();
 }
 
-const formatDate = value => new Intl.DateTimeFormat("es-PA", {
-  dateStyle: "medium", timeZone: "America/Panama"
-}).format(new Date(value));
+const newsDate = new Intl.DateTimeFormat("es-PA", {
+  day: "numeric", month: "short", year: "numeric", timeZone: "America/Panama"
+});
+const formatDate = value => newsDate.format(new Date(value));
 
 export function renderNews() {
   return `<section class="section-news" id="noticias" aria-labelledby="news-heading"${state.academyRevealed ? ' hidden style="display:none"' : ""}>

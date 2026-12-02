@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { createHash, scryptSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createDataHandler, createDatabaseProvider } from "../../api/data.js";
 
 export const PV = "sed_panama_viejo";
@@ -20,12 +21,7 @@ export async function testDatabase() {
     return db.query(text, values).then(result => result.rows);
   };
   const provider = createDatabaseProvider(() => sql);
-  await provider();
-  // Existing production credential schema, reproduced only inside this fixture.
-  await db.exec(`
-    ALTER TABLE staff_sessions ADD COLUMN role TEXT NOT NULL DEFAULT 'admin';
-    CREATE TABLE staff_credentials (username TEXT, sede_id TEXT, password_hash TEXT, PRIMARY KEY(username, sede_id));
-  `);
+  await db.exec(readFileSync(new URL("../../migrations/001-api-schema.sql", import.meta.url), "utf8"));
   for (const [id, codigo, nombre] of [[PV, "PV", "Panamá Viejo"], [BR, "BR", "Brisas"]]) {
     await sql`INSERT INTO sedes (id, codigo, nombre) VALUES (${id}, ${codigo}, ${nombre})`;
   }

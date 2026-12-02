@@ -110,11 +110,18 @@ test("tournament invitations are category-scoped and visible to the invited athl
   }
 });
 
-test("database initialization is shared across warm and concurrent requests, with retry on failure", async () => {
+test("the API connects once per instance and serves a first request without schema writes", async () => {
   const before = fixture.statements.length;
-  const connections = await Promise.all([fixture.provider(), fixture.provider(), fixture.provider()]);
+  const freshProvider = createDatabaseProvider(() => fixture.sql);
+  const connections = await Promise.all([freshProvider(), freshProvider(), freshProvider()]);
   assert.equal(connections[0], connections[1]);
   assert.equal(fixture.statements.length, before);
+  const freshHandler = createDataHandler({ getDatabase: freshProvider });
+  const response = await apiRequest(freshHandler, { query: { key: "sedes" } });
+  assert.equal(response.code, 200);
+  const statements = fixture.statements.slice(before);
+  assert.equal(statements.length, 1);
+  assert.match(statements[0].text, /^\s*SELECT\b/i);
   let tries = 0;
   const provider = createDatabaseProvider(() => { if (++tries === 1) throw Error("test connection failure"); return fixture.sql; });
   await assert.rejects(provider());
@@ -363,6 +370,33 @@ test("registration attachments, acceptance, first activation and document downlo
     assert.equal((await request({ query: { ...query, sede_id: PV }, cookie: staffCookie(BR) })).code, 404);
   }
   assert.equal((await request({ method: "POST", query: { key: "registration_upload" }, body: registrationUpload(value, 2_000_001).body })).code, 400);
+});
+
+test("signed-in administrators can download only the synthetic identity documents from their branch", async () => {
+  const documents = [
+    { id: "INS-001122334455", own: PV, other: BR },
+    { id: "INS-AABBCCDDEEFF", own: BR, other: PV },
+  ];
+  const sessions = new Map();
+  for (const { own } of documents) {
+    const login = await post({ key: "staff_auth", action: "login", sede_id: own, email: "admin", password: testPassword }, "");
+    assert.equal(login.code, 200);
+    sessions.set(own, login.headers["set-cookie"].split(";")[0]);
+  }
+  for (const { id, own, other } of documents) {
+    for (const kind of ["atleta", "representante"]) {
+      const content = Buffer.from(`%PDF-1.4\nDocumento ficticio ${own} ${kind}`);
+      await fixture.sql`INSERT INTO registration_documents (request_id, sede_id, kind, mime, content)
+        VALUES (${id}, ${own}, ${kind}, 'application/pdf', decode(${content.toString("base64")}, 'base64'))`;
+      const query = { key: "registration_document", id, kind };
+      const allowed = await request({ query, cookie: sessions.get(own) });
+      assert.equal(allowed.code, 200);
+      assert.deepEqual(allowed.body, content);
+      assert.deepEqual(allowed.headers["cache-control"].split(",").map(value => value.trim()).sort(), ["no-store", "private"]);
+      const denied = await request({ query: { ...query, sede_id: own }, cookie: sessions.get(other) });
+      assert.equal(denied.code, 404);
+    }
+  }
 });
 
 test("PDF and Excel reports retain valid formats and branch-scoped content", async () => {

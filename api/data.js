@@ -39,7 +39,7 @@ function connectDatabase() {
 export function createDatabaseProvider(connect = connectDatabase) {
   let databasePromise;
   return function getDatabase() {
-    if (!databasePromise) databasePromise = Promise.resolve().then(() => initializeDb(connect())).catch(error => {
+    if (!databasePromise) databasePromise = Promise.resolve().then(connect).catch(error => {
       databasePromise = undefined;
       throw error;
     });
@@ -47,137 +47,6 @@ export function createDatabaseProvider(connect = connectDatabase) {
   };
 }
 const getDb = createDatabaseProvider();
-
-async function initializeDb(sql) {
-
-  // Create tables on first run (idempotent)
-  await sql`
-    CREATE TABLE IF NOT EXISTS sedes (
-      id TEXT PRIMARY KEY,
-      nombre TEXT NOT NULL,
-      codigo TEXT NOT NULL UNIQUE,
-      estado TEXT NOT NULL DEFAULT 'activa',
-      direccion TEXT,
-      telefono TEXT,
-      email TEXT,
-      logo TEXT,
-      imagen_principal TEXT,
-      descripcion TEXT,
-      fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-
-  await sql`
-    CREATE TABLE IF NOT EXISTS app_data (
-      key TEXT PRIMARY KEY,
-      value JSONB NOT NULL,
-      sede_id TEXT,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-
-  await sql`
-    CREATE TABLE IF NOT EXISTS registration_documents (
-      request_id TEXT NOT NULL,
-      sede_id TEXT NOT NULL REFERENCES sedes(id),
-      kind TEXT NOT NULL,
-      mime TEXT NOT NULL,
-      content BYTEA NOT NULL,
-      PRIMARY KEY (request_id, kind)
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS academy_news (
-      id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL,
-      image TEXT NOT NULL, instagram TEXT NOT NULL, featured BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS parent_accounts (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
-      password_hash TEXT, status TEXT NOT NULL DEFAULT 'pendiente', activation_code_hash TEXT,
-      activation_expires_at TIMESTAMPTZ, failed_attempts INTEGER NOT NULL DEFAULT 0,
-      locked_until TIMESTAMPTZ, last_login_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS parent_athletes (
-      parent_id UUID NOT NULL REFERENCES parent_accounts(id) ON DELETE CASCADE,
-      athlete_id TEXT NOT NULL, sede_id TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      PRIMARY KEY (parent_id, athlete_id, sede_id)
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS parent_sessions (
-      token_hash TEXT PRIMARY KEY, parent_id UUID NOT NULL REFERENCES parent_accounts(id) ON DELETE CASCADE,
-      expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS staff_sessions (
-      token_hash TEXT PRIMARY KEY, sede_id TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-
-  // Trial requests table
-  await sql`
-    CREATE TABLE IF NOT EXISTS trial_requests (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      representative_name TEXT NOT NULL,
-      athlete_name TEXT NOT NULL,
-      email TEXT NOT NULL,
-      phone TEXT NOT NULL,
-      sede_id TEXT NOT NULL,
-      preferred_date DATE NOT NULL,
-      preferred_time_slot TEXT NOT NULL, -- '16:30' or '17:00'
-      age_category TEXT NOT NULL, -- 'U4_U6' or 'U8_U12'
-      status TEXT NOT NULL DEFAULT 'pendiente', -- 'pendiente', 'confirmada', 'cancelada'
-      notes TEXT,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-
-  // Extend the original trial request schema without removing legacy columns.
-  for (const statement of [
-    sql`ALTER TABLE trial_requests ADD COLUMN IF NOT EXISTS athlete_age INTEGER`,
-    sql`ALTER TABLE trial_requests ADD COLUMN IF NOT EXISTS category TEXT`,
-    sql`ALTER TABLE trial_requests ADD COLUMN IF NOT EXISTS test_date DATE`,
-    sql`ALTER TABLE trial_requests ADD COLUMN IF NOT EXISTS test_time TEXT`,
-    sql`ALTER TABLE trial_requests ADD COLUMN IF NOT EXISTS registration_code TEXT`
-  ]) {
-    try { await statement; } catch (e) { console.warn("Trial schema extension skipped:", e.message); }
-  }
-
-  // Create indexes for trial_requests
-  try {
-    await sql`CREATE INDEX IF NOT EXISTS idx_trial_requests_sede_id ON trial_requests(sede_id)`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_trial_requests_date ON trial_requests(preferred_date)`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_trial_requests_status ON trial_requests(status)`;
-    await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_trial_requests_registration_code ON trial_requests(registration_code) WHERE registration_code IS NOT NULL`;
-    await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_trial_requests_athlete_date_sede ON trial_requests (LOWER(TRIM(athlete_name)), sede_id, preferred_date)`;
-  } catch (e) {
-    // Index might already exist
-  }
-
-  // Add sede_id column if it doesn't exist (for existing installations)
-  try {
-    await sql`ALTER TABLE app_data ADD COLUMN IF NOT EXISTS sede_id TEXT`;
-  } catch (e) {
-    // Column might already exist
-  }
-
-  // Create index for sede_id queries
-  try {
-    await sql`CREATE INDEX IF NOT EXISTS idx_app_data_sede_id ON app_data(sede_id)`;
-  } catch (e) {
-    // Index might already exist
-  }
-
-  return sql;
-}
 
 function filterBySede(data, sedeId) {
   if (data === null || data === undefined) return data;
