@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 test("the publish directory contains only public assets and keeps their original paths", () => {
   execFileSync(process.execPath, ["build.js"]);
-  assert.deepEqual(readdirSync("dist").sort(), ["css", "img", "index.html", "js"]);
+  assert.deepEqual(readdirSync("dist").sort(), ["css", "img", "index.html", "internal.html", "js"]);
   assert.ok(!existsSync("dist/data/athletes.json"));
   assert.ok(!existsSync("dist/.env.local"));
   assert.ok(!existsSync("dist/README.md"));

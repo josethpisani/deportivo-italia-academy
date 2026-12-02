@@ -3,7 +3,7 @@
 
 import { neon } from "@neondatabase/serverless";
 import { registrationFields } from "../js/registration-fields.js";
-import { normalizeCategory, tournamentEnrollmentCategories } from "../js/constants.js";
+import { currentSeasonYear, normalizeCategory, tournamentEnrollmentCategories } from "../js/constants.js";
 import { galleryCategories, galleryVideoMaxBytes, galleryVideoMaxLabel } from "../js/gallery.js";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { identityDocumentTypes, unpackRegistrationUpload } from "../lib/registration-documents.js";
@@ -85,6 +85,13 @@ async function initializeDb(sql) {
       mime TEXT NOT NULL,
       content BYTEA NOT NULL,
       PRIMARY KEY (request_id, kind)
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS academy_news (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL,
+      image TEXT NOT NULL, instagram TEXT NOT NULL, featured BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
   await sql`
@@ -342,42 +349,71 @@ return async function handler(req, res) {
       return res.status(404).end();
     }
 
+    if (req.query.key === "academy_news_image") {
+      if (req.method !== "GET") return res.status(405).end();
+      const { id, v } = req.query;
+      if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) ||
+          typeof v !== "string" || !/^[a-f0-9]{32}$/.test(v)) return res.status(404).end();
+      const [cover] = await sql`SELECT image FROM academy_news WHERE id = ${id} AND image <> '' AND md5(image) = ${v}`;
+      if (!cover) return res.status(404).end();
+      const { newsWebp } = await import("../lib/news-image.js");
+      let image;
+      try { image = await newsWebp(cover.image); } catch { return res.status(404).end(); }
+      res.setHeader("Content-Type", "image/webp");
+      res.setHeader("Content-Length", String(image.length));
+      res.setHeader("Cache-Control", "public, max-age=86400, immutable");
+      res.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=86400");
+      return res.status(200).send(image);
+    }
+
     if (req.query.key === "academy_news" && ["GET", "POST"].includes(req.method)) {
       res.setHeader("Cache-Control", "no-store");
       if (req.method === "POST" && !await isAdmin()) {
         return res.status(401).json({ error: "Sesión STAFF requerida" });
       }
-      await sql`CREATE TABLE IF NOT EXISTS academy_news (
-        id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL,
-        image TEXT NOT NULL, instagram TEXT NOT NULL, featured BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`;
       if (req.method === "GET") {
-        return res.status(200).json(await sql`SELECT * FROM academy_news ORDER BY featured DESC, created_at DESC`);
+        const rows = await sql`
+          SELECT id, title, summary, instagram, featured, created_at,
+            CASE WHEN image <> '' THEN md5(image) ELSE '' END AS cover_version
+          FROM academy_news ORDER BY featured DESC, created_at DESC
+        `;
+        return res.status(200).json(rows.map(({ cover_version, ...item }) => ({
+          ...item,
+          image: cover_version ? `/api/data?${new URLSearchParams({ key: "academy_news_image", id: item.id, v: cover_version })}` : ""
+        })));
       }
-      const { action, id, title = "", summary = "", image = "", instagram = "", featured } = req.body || {};
+      const { action, id, title = "", summary = "", image, instagram = "", featured } = req.body || {};
       if (action === "delete" && typeof id === "string") {
         await sql`DELETE FROM academy_news WHERE id = ${id}`;
         return res.status(200).json({ success: true });
       }
-      if (action === "save" && !image && !instagram) {
-        return res.status(400).json({ error: "Agrega una foto o un enlace de Instagram para publicar." });
-      }
       if (action !== "save" || typeof title !== "string" || title.length > 120 ||
           typeof summary !== "string" || summary.length > 2000 ||
-          typeof image !== "string" || image.length > 666700 ||
-          (image && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) ||
+          (image !== undefined && (typeof image !== "string" || image.length > 666700 ||
+            (image && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)))) ||
           typeof instagram !== "string" ||
           (instagram && !/^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel)\/[A-Za-z0-9_-]+\/$/.test(instagram))) {
         return res.status(400).json({ error: "Revisa el título, resumen, foto y enlace de Instagram." });
       }
-      if (typeof id === "string" && id) {
+      const editing = typeof id === "string" && id;
+      if (!image && !instagram) {
+        const [saved] = editing && image === undefined
+          ? await sql`SELECT id FROM academy_news WHERE id = ${id} AND image <> ''` : [];
+        if (!saved) return res.status(400).json({ error: "Agrega una foto o un enlace de Instagram para publicar." });
+      }
+      let storedImage = image ?? null;
+      if (image) {
+        const { newsWebp } = await import("../lib/news-image.js");
+        try { storedImage = `data:image/webp;base64,${(await newsWebp(image, { normalize: true })).toString("base64")}`; }
+        catch { return res.status(400).json({ error: "No se pudo procesar la foto de la noticia." }); }
+      }
+      if (editing) {
         const rows = await sql`UPDATE academy_news SET title = ${title.trim()}, summary = ${summary.trim()},
-          image = ${image}, instagram = ${instagram}, featured = ${featured === true} WHERE id = ${id} RETURNING id`;
+          image = COALESCE(${storedImage}, image), instagram = ${instagram}, featured = ${featured === true} WHERE id = ${id} RETURNING id`;
         if (!rows.length) return res.status(404).json({ error: "Noticia no encontrada" });
       } else {
         await sql`INSERT INTO academy_news (id, title, summary, image, instagram, featured)
-          VALUES (${randomBytes(12).toString("hex")}, ${title.trim()}, ${summary.trim()}, ${image}, ${instagram}, ${featured === true})`;
+          VALUES (${randomBytes(12).toString("hex")}, ${title.trim()}, ${summary.trim()}, ${storedImage ?? ""}, ${instagram}, ${featured === true})`;
       }
       return res.status(200).json({ success: true });
     }
@@ -1226,13 +1262,24 @@ return async function handler(req, res) {
         if (!branches.length) return res.status(400).json({ error: "Selecciona una sede activa" });
         const duplicate = await sql`SELECT registration_code FROM trial_requests WHERE LOWER(TRIM(athlete_name)) = LOWER(TRIM(${athlete_name})) AND sede_id = ${targetSedeId} AND preferred_date = ${requestedDate} LIMIT 1`;
         if (duplicate.length) return res.status(409).json({ error: "Ya existe una práctica de prueba para este atleta en esa fecha y sede", registration_code: duplicate[0].registration_code });
-        const registrationCode = `PRUEBA-${requestedDate.slice(0, 4)}-${Date.now().toString(36).toUpperCase()}`;
-        
-        await sql`
+        const year = currentSeasonYear();
+        const counterKey = `trial_request_sequence:${year}`;
+        const [saved] = await sql`
+          WITH counter AS (
+            INSERT INTO app_data (key, value, updated_at)
+            VALUES (${counterKey}, '1'::jsonb, NOW())
+            ON CONFLICT (key) DO UPDATE
+            SET value = to_jsonb(app_data.value::bigint + 1), updated_at = NOW()
+            RETURNING value::text AS sequence
+          )
           INSERT INTO trial_requests (representative_name, athlete_name, athlete_age, category, email, phone, sede_id, preferred_date, preferred_time_slot, test_date, test_time, age_category, registration_code, notes, created_at, updated_at)
-          VALUES (${representative_name}, ${athlete_name}, ${Number(athlete_age)}, ${normalizedCategory}, ${recipient}, ${phone}, ${targetSedeId}, ${requestedDate}, ${requestedTime}, ${requestedDate}, ${requestedTime}, ${normalizedCategory}, ${registrationCode}, ${notes || ''}, NOW(), NOW())
+          SELECT ${representative_name}, ${athlete_name}, ${Number(athlete_age)}, ${normalizedCategory}, ${recipient}, ${phone}, ${targetSedeId}, ${requestedDate}, ${requestedTime}, ${requestedDate}, ${requestedTime}, ${normalizedCategory},
+            ${String(year)}::text || '-' || lpad(sequence, greatest(10, length(sequence)), '0'), ${notes || ''}, NOW(), NOW()
+          FROM counter
+          RETURNING registration_code
         `;
-        
+        const registrationCode = saved.registration_code;
+
         const emailSent = await notifyReceipt({
           kind: "trial", email: recipient, athlete: athlete_name, branch: branches[0].nombre,
           category: normalizedCategory, reference: registrationCode, date: requestedDate, time: requestedTime

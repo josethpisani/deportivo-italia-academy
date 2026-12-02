@@ -277,11 +277,45 @@ test("trial receipt attempts delivery after saving and SMTP failure preserves th
   assert.equal(receipt.date, value.test_date);
   assert.equal(receipt.time, value.test_time);
   assert.equal(receipt.reference, result.body.registration_code);
+  assert.match(result.body.registration_code, /^\d{4}-0000000001$/);
   const saved = await fixture.sql`SELECT email FROM trial_requests WHERE registration_code = ${receipt.reference}`;
   assert.equal(saved[0].email, receipt.email);
   receipt = undefined;
   assert.equal((await submit(value)).code, 409);
   assert.equal(receipt, undefined);
+
+  const simultaneous = await Promise.all([
+    submit({ ...value, athlete_name: "Segunda prueba" }),
+    submit({ ...value, athlete_name: "Tercera prueba" })
+  ]);
+  const year = result.body.registration_code.slice(0, 4);
+  assert.deepEqual(simultaneous.map(entry => entry.code), [201, 201]);
+  assert.deepEqual(simultaneous.map(entry => entry.body.registration_code).sort(), [
+    `${year}-0000000002`, `${year}-0000000003`
+  ]);
+});
+
+test("news returns a cacheable WebP cover separately and retains it when editing text", async () => {
+  const key = "academy_news";
+  const { default: sharp } = await import("sharp");
+  const pixels = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#184482" } }).png().toBuffer();
+  const png = `data:image/png;base64,${pixels.toString("base64")}`;
+  const saved = await request({ method: "POST", query: { key }, body: { action: "save", title: "Noticia de prueba", image: png }, cookie: staffCookie() });
+  assert.equal(saved.code, 200, JSON.stringify(saved.body));
+  const news = async () => (await request({ query: { key } })).body;
+  const item = (await news()).find(entry => entry.title === "Noticia de prueba");
+  const url = new URL(item.image, "http://localhost");
+  assert.equal(url.pathname, "/api/data");
+  assert.equal(url.searchParams.get("key"), "academy_news_image");
+  const query = Object.fromEntries(url.searchParams);
+  const cover = await request({ query });
+  assert.equal(cover.code, 200);
+  assert.equal(cover.headers["content-type"], "image/webp");
+  assert.equal(cover.body.toString("ascii", 8, 12), "WEBP");
+  assert.match(cover.headers["cache-control"], /immutable/);
+  const edited = await request({ method: "POST", query: { key }, body: { action: "save", id: item.id, title: "Noticia editada" }, cookie: staffCookie() });
+  assert.equal(edited.code, 200);
+  assert.equal((await news()).find(entry => entry.id === item.id).image, item.image);
 });
 
 test("registration attachments, acceptance, first activation and document downloads work together", async () => {
@@ -316,11 +350,18 @@ test("registration attachments, acceptance, first activation and document downlo
   assert.equal(login.code, 200);
   assert.equal(login.body.athletes.length, 1);
   assert.equal(login.body.athletes[0].nombre, "Niño");
-  const document = await request({ query: { key: "registration_document", id, kind: "atleta" }, cookie: staffCookie() });
-  assert.equal(document.code, 200);
-  assert.deepEqual(document.body, file);
-  assert.match(document.headers["content-disposition"], /attachment;/);
-  assert.equal((await request({ query: { key: "registration_document", id, kind: "atleta" }, cookie: staffCookie(BR) })).code, 404);
+  for (const kind of ["atleta", "representante"]) {
+    const query = { key: "registration_document", id, kind };
+    const document = await request({ query, cookie: staffCookie() });
+    assert.equal(document.code, 200);
+    assert.deepEqual(document.body, file);
+    assert.match(document.headers["content-disposition"], /attachment;/);
+    assert.match(document.headers["cache-control"], /no-store/);
+    for (const cookie of ["", staffCookie(PV, "staff"), parentCookie(PV)]) {
+      assert.equal((await request({ query, cookie })).code, 403);
+    }
+    assert.equal((await request({ query: { ...query, sede_id: PV }, cookie: staffCookie(BR) })).code, 404);
+  }
   assert.equal((await request({ method: "POST", query: { key: "registration_upload" }, body: registrationUpload(value, 2_000_001).body })).code, 400);
 });
 

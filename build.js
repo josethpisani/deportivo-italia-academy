@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 
 const requiredFiles = [
   "index.html",
+  "internal.html",
+  "js/public-app.js",
   "api/data.js",
   "js/app.js",
   "js/api.js",
@@ -27,7 +29,7 @@ if (existsSync(output) && (!lstatSync(output).isDirectory() || lstatSync(output)
 }
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output);
-for (const entry of ["index.html", "css", "js", "img"]) {
+for (const entry of ["index.html", "internal.html", "css", "js", "img"]) {
   cpSync(resolve(entry), resolve(output, entry), { recursive: true });
 }
 console.log(`Build validation passed: ${requiredFiles.length} production files found.`);

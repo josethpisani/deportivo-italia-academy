@@ -1,6 +1,5 @@
 console.log("APP MODULE LOADED");
 import { state } from "./state.js";
-import { loadNews, renderNews } from "./news.js";
 import { loadData, setRenderCallbacks, loadSedes, setCurrentSede, loadSiteContent } from "./api.js";
 import { renderSidebar, renderSaveStatus } from "./views/sidebar.js";
 import { loadHomeTrials, renderHome } from "./views/home.js";
@@ -10,7 +9,7 @@ import { renderAdmin } from "./views/admin.js";
 import { renderEstadisticas } from "./views/estadisticas.js";
 import { renderEvaluacion } from "./views/evaluacion.js";
 import { renderTorneos, renderTorneoDetail } from "./views/torneos.js";
-import { renderFloatingSocialLinks, renderPublicHome } from "./views/public-home.js";
+import { renderFloatingSocialLinks } from "./views/public-home.js";
 import { handleAccesoClick, renderAcceso } from "./views/acceso.js";
 import { renderParentPortal } from "./views/portal.js";
 import { drawHomeCharts, drawAthListChart, drawAthDetailChart, drawRegChart, drawAdminCharts, drawStatsCharts, drawEvalCharts, drawTorneoCharts } from "./charts.js";
@@ -23,7 +22,6 @@ function parseRoute() {
   const hash = window.location.hash.slice(1);
   
   // Public routes
-  if (path === '/' || path === '/index.html') return 'public-home';
   if (path === '/acceso' || path === '/acceso/') return 'acceso';
   if (path === '/portal-padres' || path === '/portal-padres/') return 'portal-padres';
   
@@ -36,15 +34,13 @@ function setRoute(view, params = {}) {
     window.history.pushState({}, '', '/acceso');
   } else if (view === 'sede-login') {
     window.history.pushState({}, '', `/acceso/${params.sedeCode}`);
-  } else if (view === 'public-home') {
-    window.history.pushState({}, '', '/');
   } else {
     window.history.pushState({}, '', `/staff#${view}`);
   }
 }
 
 function render(){
-  if(!state.loaded && !['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(state.view)){
+  if(!state.loaded && !['acceso', 'sede-login', 'portal-padres'].includes(state.view)){
     document.getElementById("app").innerHTML = `<div class="loading-screen"><div style="font-size:28px;">&#x1f6e1;&#xfe0f;</div><div style="font-size:13px;opacity:.8;">Cargando datos de la academia&#8230;</div></div>`;
     return;
   }
@@ -55,8 +51,7 @@ function render(){
   const savedScroll = mainEl ? mainEl.scrollTop : 0;
 
   // Public views (no branch required)
-  if(state.view === "public-home") mainContent = renderPublicHome();
-  else if(state.view === "acceso") mainContent = renderAcceso();
+  if(state.view === "acceso") mainContent = renderAcceso();
   else if(state.view === "portal-padres") mainContent = renderParentPortal();
   else if(state.view === "sede-login") mainContent = renderAcceso();
   
@@ -71,12 +66,12 @@ function render(){
   else if(state.view==="torneos") mainContent = renderTorneos();
   else if(state.view==="torneo-detail") mainContent = renderTorneoDetail();
 
-  if (state.loadError && !['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(state.view)) {
+  if (state.loadError && !['acceso', 'sede-login', 'portal-padres'].includes(state.view)) {
     mainContent = `<div class="section" role="alert"><h2 class="dia-title">No se pudieron cargar los datos</h2><p>Reintenta la carga para continuar. Los registros guardados se conservan.</p><button class="btn-primary" id="btnRetryData">Reintentar</button></div>`;
   }
 
   // Render layout based on view type
-  const isPublicView = ['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(state.view);
+  const isPublicView = ['acceso', 'sede-login', 'portal-padres'].includes(state.view);
   const appEl = document.getElementById("app");
   
   if (isPublicView) {
@@ -150,15 +145,7 @@ function setupGlobalEvents() {
       }
     }
 
-    // Back to public home
-    if (e.target.closest('.btn-back-home')) {
-      state.academyRevealed = false;
-      state.view = 'public-home';
-      setRoute('public-home');
-      render();
-      void refreshHomeNews();
-      return;
-    }
+    if (e.target.closest('.btn-back-home')) window.location.assign('/');
 
   });
 
@@ -177,33 +164,11 @@ function setupGlobalEvents() {
   });
 }
 
-let homeNewsRequest;
-async function refreshHomeNews() {
-  if (state.view !== "public-home" || homeNewsRequest) return;
-  homeNewsRequest = loadNews();
-  try {
-    await homeNewsRequest;
-    if (state.view === "public-home") {
-      const section = document.getElementById("noticias");
-      if (section) section.outerHTML = renderNews();
-    }
-  } catch (error) {
-    console.warn("No se pudieron cargar las noticias.", error);
-  } finally {
-    homeNewsRequest = null;
-  }
-}
-
 // SPA Navigation helper
 function navigateTo(href) {
   if (href === '/' || href === '/index.html') {
-    if (state.view !== 'public-home') {
-      window.location.assign('/');
-      return;
-    }
-    state.academyRevealed = false;
-    state.view = 'public-home';
-    setRoute('public-home');
+    window.location.assign('/');
+    return;
   } else if (/^\/acceso\/?(?:\?|$)/.test(href)) {
     window.location.assign(href);
     return;
@@ -219,7 +184,7 @@ function navigateTo(href) {
     window.location.hash = hash || 'home';
   }
   render();
-  void refreshHomeNews();
+
 }
 
 let staffLoginPending = false;
@@ -267,21 +232,17 @@ setRenderCallbacks(render, renderSaveStatus);
 async function init() {
   const route = parseRoute();
   state.view = route;
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void refreshHomeNews();
-  });
 
-  if (['public-home', 'acceso', 'sede-login', 'portal-padres'].includes(route)) {
-    const startup = route === 'public-home' ? Promise.all([loadSedes(), loadSiteContent()])
-      : route === 'portal-padres' ? null : loadSedes();
+  if (['acceso', 'sede-login', 'portal-padres'].includes(route)) {
+    const startup = route === 'portal-padres' ? null : loadSedes();
     render();
     setupGlobalEvents();
-    void refreshHomeNews();
+
     window.addEventListener('popstate', () => {
       const nextRoute = parseRoute();
       state.view = nextRoute;
       render();
-      void refreshHomeNews();
+
     });
     if (startup) {
       await startup;

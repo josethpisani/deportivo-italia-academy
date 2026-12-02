@@ -152,7 +152,7 @@ export function attachNewsEvents() {
         action: "save", id: item?.id, title: fields.get("title"), summary: fields.get("summary"),
         featured: fields.has("featured"),
         instagram: match ? `https://www.instagram.com/${match[1]}/${match[2]}/` : "",
-        image: file?.size ? await imageData(file) : item?.image || ""
+        ...(file?.size ? { image: await imageData(file) } : {})
       });
       await refresh();
     });

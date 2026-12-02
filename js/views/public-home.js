@@ -1,7 +1,7 @@
 import { state } from "../state.js";
 import { ic } from "../icons.js";
 import { escapeHtml, sedeDisplayName } from "../utils.js";
-import { CATEGORIES, CONTACT_EMAIL } from "../constants.js";
+import { CATEGORIES, CONTACT_EMAIL, CONTACT_WHATSAPP_URL, categoryWithBirthYears } from "../constants.js";
 import { registrationFields } from "../registration-fields.js";
 import { renderNews } from "../news.js";
 
@@ -10,20 +10,19 @@ const sponsors = [
   { name: "La Parmigiana", logo: "patrocinante-parmigiana.png" },
   { name: "CR Pizza & Cucina", logo: "patrocinante-cr.png" },
 ];
+const sedeImageSizes = "(max-width: 831px) calc(100vw - 48px), (max-width: 1200px) calc((100vw - 72px) / 2), 564px";
 
-const seasonYearFormat = new Intl.DateTimeFormat("es-PA", { year: "numeric", timeZone: "America/Panama" });
-
-function renderCategoryOptions(seasonYear, showTrialTime = false) {
+function renderCategoryOptions(showTrialTime = false) {
+  const now = new Date();
   return CATEGORIES.map(category => {
-    const firstBirthYear = seasonYear - Number(category.slice(1));
     const time = category === "U4" || category === "U6" ? "4:30 PM" : "5:00 PM";
     const schedule = showTrialTime ? ` — ${time}` : "";
-    return `<option value="${category}">${category} (${firstBirthYear}-${firstBirthYear + 1})${schedule}</option>`;
+    return `<option value="${category}">${categoryWithBirthYears(category, now)}${schedule}</option>`;
   }).join("");
 }
 
 const whatsappNumber = "+507 6431-1299";
-const whatsappUrl = "https://wa.me/50764311299";
+const whatsappUrl = CONTACT_WHATSAPP_URL;
 const instagramUrl = "https://www.instagram.com/deportivoitaliapa/";
 const whatsappLogo = `<svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="currentColor"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.08-.79.37-.27.3-1.04 1.02-1.04 2.48s1.06 2.88 1.21 3.08c.15.2 2.09 3.19 5.06 4.47.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.42-.07-.12-.27-.2-.57-.35M12 21.8a9.8 9.8 0 0 1-5-1.37l-.36-.21-3.71.97.99-3.61-.24-.37A9.8 9.8 0 1 1 12 21.8M12 0a12 12 0 0 0-10.4 17.98L0 24l6.16-1.62A12 12 0 1 0 12 0"/></svg>`;
 
@@ -38,7 +37,6 @@ export function renderPublicHome() {
   /* Legacy duplicated template kept out of the render path. */
   const c = state.siteContent.hero;
   const sedes = state.sedes.filter(s => s.estado === 'activa');
-  const seasonYear = Number(seasonYearFormat.format(new Date()));
   
   /*
   return `
@@ -167,7 +165,7 @@ export function renderPublicHome() {
           <form id="trialForm" class="modal-body">
             <div class="form-step" id="stepCalendar">
               <h3>${ic.calendar} Paso 1: Sede, categoría y fecha</h3>
-              <div class="form-row"><div class="form-group"><label for="trialSede">${ic.mapPin} Sede *</label><select id="trialSede" name="sede_id" required><option value="">Selecciona una sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div><div class="form-group"><label for="trialCategory">${ic.users} Categoría *</label><select id="trialCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions(seasonYear, true)}</select></div></div>
+              <div class="form-row"><div class="form-group"><label for="trialSede">${ic.mapPin} Sede *</label><select id="trialSede" name="sede_id" required><option value="">Selecciona una sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div><div class="form-group"><label for="trialCategory">${ic.users} Categoría *</label><select id="trialCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions(true)}</select></div></div>
               <div class="calendar-info"><div class="info-badge">${ic.alert} Disponible solo lunes y miércoles</div><div class="info-badge" id="selectedSchedule">Selecciona una categoría y un día</div></div>
               <div class="calendar-container" id="calendarContainer"></div>
               <button type="button" class="btn-next" id="btnNextToForm" disabled>${ic.arrowRight} Continuar</button>
@@ -192,7 +190,7 @@ export function renderPublicHome() {
           <div class="modal-header"><h2 id="enrollmentModalTitle">${ic.users} Inscribir jugador</h2><p class="modal-subtitle">Déjanos tus datos y te contactaremos para completar la inscripción.</p></div>
           <form id="enrollmentForm" class="modal-body">
             <div class="form-row"><div class="form-group"><label for="enrollAthleteName">Nombre completo del jugador *</label><input id="enrollAthleteName" name="athlete_name" required></div><div class="form-group"><label for="enrollAthleteAge">Edad *</label><input id="enrollAthleteAge" name="athlete_age" type="number" min="3" max="18" required></div></div>
-            <div class="form-row"><div class="form-group"><label for="enrollCategory">Categoría *</label><select id="enrollCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions(seasonYear)}</select></div><div class="form-group"><label for="enrollSede">Sede *</label><select id="enrollSede" name="sede_id" required><option value="">Selecciona sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div></div>
+            <div class="form-row"><div class="form-group"><label for="enrollCategory">Categoría *</label><select id="enrollCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions()}</select></div><div class="form-group"><label for="enrollSede">Sede *</label><select id="enrollSede" name="sede_id" required><option value="">Selecciona sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div></div>
             <div class="form-row">${registrationFields.map(([name, label, type = "text", required = true]) => {
               const control = Array.isArray(type)
                 ? `<select id="enroll-${name}" name="${name}" ${required ? "required" : ""}><option value="">Selecciona una opción</option>${type.map(option => `<option>${option}</option>`).join("")}</select>`
@@ -317,25 +315,34 @@ export function renderPublicHome() {
             <p class="section-subtitle">Dos ubicaciones para servirte mejor</p>
           </header>
           <div class="sedes-grid-public">
-            ${sedes.map(sede => `
-              <article class="sede-card-public">
+            ${sedes.map(sede => {
+              const name = sedeDisplayName(sede);
+              const address = sede.direccion?.trim();
+              const venue = name.match(/\(([^)]+)\)$/)?.[1] || name;
+              const query = [venue, address || "Panamá"].join(", ");
+              const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+              return `
+              <a class="sede-card-public" href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer"
+                aria-label="Ver ${escapeHtml(name)} en Google Maps (abre en otra pestaña)">
                 <div class="sede-img-wrapper">
-                  ${sede.codigo === 'BR' || sede.id === 'sed_brisas' ? `<img src="/img/sede-brisas.webp" alt="Cancha de la sede Brisas" class="sede-img" style="object-position: center 67%" loading="lazy" decoding="async">` :
-                    sede.codigo === 'PV' || sede.id === 'sed_panama_viejo' ? `<img src="/img/panama-viejo.webp" alt="Sede Panamá Viejo" class="sede-img" loading="lazy" decoding="async">` : sede.imagen_principal
+                  ${sede.codigo === 'BR' || sede.id === 'sed_brisas' ? `<img src="/img/sede-brisas.webp" srcset="/img/sede-brisas-480.webp 480w, /img/sede-brisas-800.webp 800w, /img/sede-brisas.webp 1200w" sizes="${sedeImageSizes}" alt="Cancha de la sede Brisas" class="sede-img" style="object-position: center 67%" loading="lazy" decoding="async">` :
+                    sede.codigo === 'PV' || sede.id === 'sed_panama_viejo' ? `<img src="/img/panama-viejo.webp" srcset="/img/panama-viejo-480.webp 480w, /img/panama-viejo-800.webp 800w, /img/panama-viejo.webp 1440w" sizes="${sedeImageSizes}" alt="Sede Panamá Viejo" class="sede-img" loading="lazy" decoding="async">` : sede.imagen_principal
                     ? `<img src="${escapeHtml(sede.imagen_principal)}" alt="${escapeHtml(sede.nombre)}" class="sede-img" loading="lazy" decoding="async">`
                     : `<div class="sede-img-placeholder">${ic.mapPin}</div>`
                   }
                 </div>
                 <div class="sede-info">
-                  <h3>${escapeHtml(sedeDisplayName(sede))}</h3>
+                  <h3>${escapeHtml(name)}</h3>
                   <p class="sede-desc">${escapeHtml(sede.descripcion || "")}</p>
                   <div class="sede-meta">
-                    <span>${ic.mapPin} ${escapeHtml(sede.direccion || "")}</span>
+                    ${address ? `<span>${ic.mapPin} ${escapeHtml(address)}</span>` : ""}
                     <span>${ic.mail} ${escapeHtml(sede.email || "")}</span>
                   </div>
+                  <span class="sede-map-label">Ver en Google Maps <span aria-hidden="true">↗</span></span>
                 </div>
-              </article>
-            `).join("")}
+              </a>
+            `;
+            }).join("")}
           </div>
         </div>
       </section>
