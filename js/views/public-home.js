@@ -4,6 +4,7 @@ import { escapeHtml, sedeDisplayName } from "../utils.js";
 import { CATEGORIES, CONTACT_EMAIL, CONTACT_WHATSAPP_URL, categoryWithBirthYears } from "../constants.js";
 import { registrationFields } from "../registration-fields.js";
 import { renderNews } from "../news.js";
+import { formatTrialTime, trialTimeForCategory } from "../trial-date-time.js";
 
 const sponsors = [
   { name: "Sportza", logo: "patrocinante-sportza.png" },
@@ -15,8 +16,7 @@ const sedeImageSizes = "(max-width: 831px) calc(100vw - 48px), (max-width: 1200p
 function renderCategoryOptions(showTrialTime = false) {
   const now = new Date();
   return CATEGORIES.map(category => {
-    const time = category === "U4" || category === "U6" ? "4:30 PM" : "5:00 PM";
-    const schedule = showTrialTime ? ` — ${time}` : "";
+    const schedule = showTrialTime ? ` — ${formatTrialTime(trialTimeForCategory(category))}` : "";
     return `<option value="${category}">${categoryWithBirthYears(category, now)}${schedule}</option>`;
   }).join("");
 }
@@ -171,7 +171,7 @@ export function renderPublicHome() {
               <button type="button" class="btn-next" id="btnNextToForm" disabled>${ic.arrowRight} Continuar</button>
             </div>
             <div class="form-step" id="stepForm" style="display:none">
-              <h3>${ic.users} Paso 2: Datos del representante y atleta</h3>
+              <h3 id="trialDetailsTitle" tabindex="-1" aria-describedby="trialSummary">${ic.users} Paso 2: Datos del representante y atleta</h3>
               <div class="form-row"><div class="form-group"><label for="athleteName">${ic.users} Nombre completo del atleta *</label><input type="text" id="athleteName" name="athleteName" required></div><div class="form-group"><label for="athleteAge">${ic.users} Edad *</label><input type="number" id="athleteAge" name="athlete_age" min="3" max="12" required></div></div>
               <div class="form-group"><label for="repName">${ic.users} Nombre completo del representante *</label><input type="text" id="repName" name="repName" required></div>
               <div class="form-row"><div class="form-group"><label for="trialEmail">${ic.mail} Correo *</label><input type="email" id="trialEmail" name="email" required></div><div class="form-group"><label for="trialPhone">${ic.phone} Teléfono *</label><input type="tel" id="trialPhone" name="phone" pattern="(?:\\+?507[\\s-]?)?[2-9][0-9]{3}[\\s-]?[0-9]{4}" title="Ejemplo: +507 6000-0000" required></div></div>
@@ -201,9 +201,10 @@ export function renderPublicHome() {
             <div class="form-row"><div class="form-group"><label for="enrollPhone">Teléfono *</label><input id="enrollPhone" name="phone" type="tel" pattern="(?:\\+?507[\\s-]?)?[2-9][0-9]{3}[\\s-]?[0-9]{4}" title="Ejemplo: +507 6000-0000" required></div><div class="form-group"><label for="enrollEmail">Correo electrónico *</label><input id="enrollEmail" name="email" type="email" required></div></div>
             <div class="form-group"><label for="enrollNotes">Comentarios</label><textarea id="enrollNotes" name="notes" rows="3" placeholder="Horario preferido, experiencia u otra información"></textarea></div>
             <p id="enrollDocumentsHelp">Adjunta las dos cédulas en PDF, JPG o PNG. Máximo 2 MB por archivo.</p>
+            <p id="enrollDocumentsPurpose">Usamos las cédulas para verificar la identidad del atleta y su representante durante la revisión de la inscripción. Solo los administradores autorizados de la sede elegida pueden descargarlas. Para consultas, escribe a <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
             <div class="form-row">
-              <div class="form-group"><label for="enrollAthleteDocument">Archivo de cédula del atleta *</label><input id="enrollAthleteDocument" name="athlete_document_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="enrollDocumentsHelp" required></div>
-              <div class="form-group"><label for="enrollRepresentativeDocument">Archivo de cédula del representante *</label><input id="enrollRepresentativeDocument" name="representative_document_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="enrollDocumentsHelp" required></div>
+              <div class="form-group"><label for="enrollAthleteDocument">Archivo de cédula del atleta *</label><input id="enrollAthleteDocument" name="athlete_document_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="enrollDocumentsHelp enrollDocumentsPurpose" required></div>
+              <div class="form-group"><label for="enrollRepresentativeDocument">Archivo de cédula del representante *</label><input id="enrollRepresentativeDocument" name="representative_document_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="enrollDocumentsHelp enrollDocumentsPurpose" required></div>
             </div>
             <button type="submit" class="btn-submit-trial">${ic.send} Enviar solicitud de inscripción</button>
           </form>

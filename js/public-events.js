@@ -1,10 +1,7 @@
 import { state } from "./state.js";
 import { CONTACT_EMAIL, categoryWithBirthYears } from "./constants.js";
 
-function parseLocalDate(dateString) {
-  const [year, month, day] = String(dateString).split('-').map(Number);
-  return new Date(year, month - 1, day);
-}
+import { formatTrialDate, formatTrialTime, trialTimeForCategory } from "./trial-date-time.js";
 
 function formatDateInput(date) {
   const year = date.getFullYear();
@@ -15,6 +12,7 @@ function formatDateInput(date) {
 
 export function attachPublicEvents() {
   let selectedDate = null;
+  let trialDialogVersion = 0;
   const academySection = document.getElementById("nosotros");
   const academyWork = document.getElementById("trabajo");
   if (academySection) {
@@ -109,17 +107,36 @@ export function attachPublicEvents() {
     trialModalOverlay.onclick = (e) => {
       if (e.target === trialModalOverlay) closeTrialModal();
     };
+    trialModalOverlay.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeTrialModal();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const controls = [...trialModalOverlay.querySelectorAll("button, input, select, textarea")]
+        .filter(control => !control.disabled && control.getClientRects().length);
+      const first = controls[0];
+      const last = controls.at(-1);
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !controls.includes(active))) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
   }
 
   // Calendar generation
-  const categoryTime = { U4: '16:30', U6: '16:30', U8: '17:00', U10: '17:00', U12: '17:00' };
   const trialCategory = document.getElementById('trialCategory');
   const trialSede = document.getElementById('trialSede');
   const trialSchedule = document.getElementById('selectedSchedule');
   function updateTrialSchedule() {
     const category = trialCategory?.value;
-    const time = categoryTime[category];
-    if (trialSchedule) trialSchedule.textContent = category && time ? `Categoría ${categoryWithBirthYears(category)}: ${time === '16:30' ? '4:30 PM' : '5:00 PM'} · Selecciona lunes o miércoles` : 'Selecciona una categoría y un día';
+    if (trialSchedule) trialSchedule.textContent = category ? `Categoría ${categoryWithBirthYears(category)}: ${formatTrialTime(trialTimeForCategory(category))} · Selecciona lunes o miércoles` : 'Selecciona una categoría y un día';
     const next = document.getElementById('btnNextToForm');
     if (next) next.disabled = !(selectedDate && category && trialSede?.value);
   }
@@ -157,17 +174,11 @@ export function attachPublicEvents() {
         const dayOfWeek = date.getDay(); // 0=Sun, 1=Mon, 3=Wed
         const isMondayOrWednesday = dayOfWeek === 1 || dayOfWeek === 3;
         const isPast = date < new Date(new Date().setHours(0,0,0,0));
-        const isSelected = selectedDate && selectedDate.getTime() === date.getTime();
-
-        let classes = 'cal-day';
-        if (!isMondayOrWednesday || isPast) {
-          classes += ' disabled';
-        } else if (isSelected) {
-          classes += ' selected';
-        }
-
         const dateStr = formatDateInput(date);
-        html += `<div class="${classes}" data-date="${dateStr}" ${isMondayOrWednesday && !isPast ? 'tabindex="0"' : ''}>${d}</div>`;
+        const isSelected = selectedDate === dateStr;
+        html += isMondayOrWednesday && !isPast
+          ? `<button type="button" class="cal-day${isSelected ? ' selected' : ''}" data-date="${dateStr}" aria-label="${formatTrialDate(dateStr)}, disponible" aria-pressed="${isSelected}">${d}</button>`
+          : `<div class="cal-day disabled" data-date="${dateStr}">${d}</div>`;
       }
 
       html += '</div></div>';
@@ -176,20 +187,15 @@ export function attachPublicEvents() {
     container.innerHTML = html;
 
     // Add click handlers for calendar days
-    container.querySelectorAll('.cal-day:not(.disabled):not(.empty)').forEach(day => {
+    container.querySelectorAll('button.cal-day').forEach(day => {
       day.onclick = () => {
-        selectedDate = parseLocalDate(day.dataset.date);
-        // Remove previous selection
-        container.querySelectorAll('.cal-day.selected').forEach(d => d.classList.remove('selected'));
+        selectedDate = day.dataset.date;
+        const previous = container.querySelector('.cal-day.selected');
+        previous?.classList.remove('selected');
+        previous?.setAttribute('aria-pressed', 'false');
         day.classList.add('selected');
+        day.setAttribute('aria-pressed', 'true');
         updateTrialSchedule();
-      };
-      // Keyboard support
-      day.onkeydown = (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          day.click();
-        }
       };
     });
   }
@@ -198,21 +204,25 @@ export function attachPublicEvents() {
   if (btnNextToForm) {
     btnNextToForm.onclick = () => {
       if (!selectedDate || !trialCategory?.value || !trialSede?.value) return;
-      const timeSlot = categoryTime[trialCategory.value];
+      const timeSlot = trialTimeForCategory(trialCategory.value);
       document.getElementById("stepCalendar").style.display = 'none';
       document.getElementById("stepForm").style.display = 'block';
       document.getElementById("trialForm").dataset.category = trialCategory.value;
       document.getElementById("trialForm").dataset.timeSlot = timeSlot;
-      document.getElementById("trialForm").dataset.preferredDate = formatDateInput(selectedDate);
+      document.getElementById("trialForm").dataset.preferredDate = selectedDate;
       const summary = document.getElementById('trialSummary');
-      if (summary) summary.textContent = `Sede: ${trialSede.options[trialSede.selectedIndex].text} · ${trialCategory.value} · ${selectedDate.toLocaleDateString('es-PA')} · ${timeSlot === '16:30' ? '4:30 PM' : '5:00 PM'}`;
+      if (summary) summary.textContent = `Sede: ${trialSede.options[trialSede.selectedIndex].text} · ${categoryWithBirthYears(trialCategory.value)} · ${formatTrialDate(selectedDate)} · ${formatTrialTime(timeSlot)}`;
+      document.getElementById("trialDetailsTitle")?.focus();
     };
   }
 
   const trialForm = document.getElementById("trialForm");
+  const trialSubmit = trialForm?.querySelector('button[type="submit"]');
+  const trialSubmitLabel = trialSubmit?.innerHTML;
   if (trialForm) {
     trialForm.onsubmit = async (e) => {
       e.preventDefault();
+      const dialogVersion = trialDialogVersion;
       const formData = new FormData(trialForm);
       const data = {
         representative_name: formData.get("repName"),
@@ -229,10 +239,9 @@ export function attachPublicEvents() {
         notes: formData.get('notes') || ''
       };
 
-      const submitBtn = trialForm.querySelector('button[type="submit"]');
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Enviando...';
+      if (trialSubmit) {
+        trialSubmit.disabled = true;
+        trialSubmit.textContent = 'Enviando...';
       }
 
       try {
@@ -243,24 +252,27 @@ export function attachPublicEvents() {
         });
 
         const result = await res.json();
+        if (dialogVersion !== trialDialogVersion) return;
         if (result.success) {
           const confirmation = document.getElementById('trialConfirmation');
           if (confirmation) {
             const receipt = result.email_sent ? ' · Confirmación enviada por correo' : '';
-            confirmation.textContent = `Código: ${result.registration_code} · Atleta: ${data.athlete_name} · ${categoryWithBirthYears(data.category)} · Sede: ${trialSede?.options[trialSede.selectedIndex]?.text || data.sede_id} · Fecha: ${data.test_date} · Hora: ${data.test_time === '16:30' ? '4:30 PM' : '5:00 PM'} · Representante: ${data.representative_name} · Teléfono: ${data.phone} · Correo: ${data.email}${receipt}`;
+            confirmation.textContent = `Código: ${result.registration_code} · Atleta: ${data.athlete_name} · ${categoryWithBirthYears(data.category)} · Sede: ${trialSede?.options[trialSede.selectedIndex]?.text || data.sede_id} · Fecha: ${formatTrialDate(data.test_date)} · Hora: ${formatTrialTime(data.test_time)} · Representante: ${data.representative_name} · Teléfono: ${data.phone} · Correo: ${data.email}${receipt}`;
           }
           document.getElementById("stepForm").style.display = 'none';
           document.getElementById("modalSuccess").style.display = 'block';
+          btnCloseSuccess?.focus();
         } else {
           alert('Error: ' + (result.error || 'Error al enviar solicitud'));
         }
       } catch (err) {
+        if (dialogVersion !== trialDialogVersion) return;
         console.error(err);
         alert('Error de conexión. Intenta nuevamente.');
       } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Enviar Solicitud';
+        if (trialSubmit && dialogVersion === trialDialogVersion) {
+          trialSubmit.disabled = false;
+          trialSubmit.innerHTML = trialSubmitLabel;
         }
       }
     };
@@ -274,6 +286,7 @@ export function attachPublicEvents() {
   function openTrialModal() {
     const modal = document.getElementById("trialModal");
     if (modal) {
+      trialDialogVersion++;
       modal.style.display = 'flex';
       document.body.style.overflow = 'hidden';
       // Reset state
@@ -288,16 +301,23 @@ export function attachPublicEvents() {
       trialForm.dataset.category = '';
       trialForm.dataset.timeSlot = '';
       trialForm.dataset.preferredDate = '';
+      if (trialSubmit) {
+        trialSubmit.disabled = false;
+        trialSubmit.innerHTML = trialSubmitLabel;
+      }
       updateTrialSchedule();
       generateCalendar();
+      trialSede?.focus();
     }
   }
 
   function closeTrialModal() {
     const modal = document.getElementById("trialModal");
     if (modal) {
+      trialDialogVersion++;
       modal.style.display = 'none';
       document.body.style.overflow = '';
+      btnTrialRequest?.focus();
     }
   }
 }

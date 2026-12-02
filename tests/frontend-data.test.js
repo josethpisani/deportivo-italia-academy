@@ -73,7 +73,7 @@ test("public forms roll over birth-year labels at midnight in Panama", (t) => {
       const select = html.match(new RegExp(`<select id="${id}"[^>]*>(.*?)</select>`))?.[1] ?? "";
       const options = [...select.matchAll(/<option value="(U\d+)">([^<]+)<\/option>/g)];
       assert.deepEqual(options.map(option => option.slice(1)), expected.map(([category, range]) => {
-        const time = category === "U4" || category === "U6" ? "4:30 PM" : "5:00 PM";
+        const time = category === "U4" || category === "U6" ? "4:30 p. m." : "5:00 p. m.";
         return [category, `${category} (${range})${withTime ? ` — ${time}` : ""}`];
       }));
     }
