@@ -4,6 +4,11 @@
 .modal .mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}
 .modal .mh h3{margin:0;font-size:17px;}
 .modal .mh button{border:none;background:none;font-size:18px;padding:4px;}
+.cost-modal .mh, #tournamentGameForm .mh{gap:12px}
+.cost-modal .mh h3, #tournamentGameForm .mh h3{min-width:0;overflow-wrap:anywhere}
+.cost-modal .mh button, #tournamentGameForm .mh button{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:8px;color:var(--pitch);cursor:pointer}
+.cost-modal .mh button:hover, #tournamentGameForm .mh button:hover{background:var(--chalk-dim)}
+.cost-modal button:focus-visible, #tournamentGameForm .mh button:focus-visible{outline:2px solid var(--pitch);outline-offset:2px}
 .modal label{font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:4px;display:block;text-transform:uppercase;letter-spacing:.3px;}
 .modal input,.modal select{width:100%;padding:11px 10px;border-radius:7px;border:1px solid var(--chalk-dim);font-size:16px;margin-bottom:12px;background:#fff;color:var(--ink);}
 .modal .row2{display:flex;gap:10px;}
@@ -23,7 +28,9 @@
 .cost-modal .config-fields>label{display:flex;grid-column:1/-1;align-items:center;gap:8px;margin:2px 0 0;color:var(--ink);font-size:12px;text-transform:none;letter-spacing:0;}
 .cost-modal .config-fields>label input[type="checkbox"]{width:17px;margin:0;flex:none;}
 .cost-modal .config-info{margin:0 0 14px;padding:10px 12px;font-size:12px;line-height:1.4;}
-.cost-modal .save-btn{margin-top:0;}
+.cost-modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.cost-modal-actions button{min-height:44px;padding:8px 16px}
+.cost-modal-actions .save-btn{width:auto;min-width:100px;margin-top:0;cursor:pointer}
 @media(max-width:560px){.cost-modal{padding:18px 16px}.cost-modal .config-fields{grid-template-columns:1fr;gap:10px}.cost-modal .config-fields>label{grid-column:auto}}
 .modal .table-wrap{overflow-x:auto;margin-bottom:12px;}
 .modal table{font-size:12px;}

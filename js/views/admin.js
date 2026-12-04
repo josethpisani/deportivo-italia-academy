@@ -52,7 +52,7 @@ export function renderAdmin(){
   ];
   const inSettings = settingsTabs.some(tab => tab.key === state.adminTab);
   const tabButton = tab => `<button type="button" class="admin-tab ${state.adminTab === tab.key ? "active" : ""}" data-admintab="${tab.key}" ${state.adminTab === tab.key ? 'aria-current="true"' : ""}>${tab.label}</button>`;
-  const tabs = [
+  const mainTabs = [
     {key:"atletas",label:"Todos los atletas"},
     {key:"matriculas",label:"Pagos de matrícula"},
     {key:"mensualidades",label:"Mensualidades"},
@@ -61,13 +61,16 @@ export function renderAdmin(){
     {key:"news",label:"Noticias"},
     {key:"pruebas",label:"Pruebas de Ingreso"},
     {key:"inscripciones",label:"Solicitudes de inscripción"},
-  ].map(tabButton).join("");
+  ];
+  const tabs = mainTabs.map(tabButton).join("");
+  const sectionTitle = [...mainTabs, ...settingsTabs].find(tab => tab.key === state.adminTab)?.label ?? "Panel Administrativo";
   const settingsMenu = `
     <details class="admin-settings-menu" ${inSettings ? "open" : ""}>
       <summary class="admin-tab"><span aria-hidden="true">${ic.settings}</span> Configuración <span class="admin-settings-chevron" aria-hidden="true">${ic.chevronDown}</span></summary>
       <div class="admin-settings-tabs">${settingsTabs.map(tabButton).join("")}</div>
     </details>`;
 
+  let sectionControls = "";
   let body = "";
   if(state.adminTab==="config"){
     const configRows = CATEGORIES.map(c=>{
@@ -153,15 +156,16 @@ export function renderAdmin(){
           ${editCost(a)}
         </div></div>`;
     }).join("");
-    body = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-        <div class="stats-row" style="margin:0;flex:1;">
-          ${statPill(ic.dollar,"Recaudado mes","$"+totalMensualidades,"var(--green)")}
-          ${statPill(ic.alert,"Pendientes",pendientesMes,"var(--red)")}
-        </div>
+    sectionControls = `
+      <div class="admin-month-controls">
+        <div class="filters" role="group" aria-label="Mes de mensualidades">${monthBtns}</div>
         <button class="btn-primary green" id="btnInitMensualidades">${ic.plus} Iniciar mes</button>
       </div>
-      <div class="filters" style="margin-bottom:14px;">${monthBtns}</div>
+      <div class="stats-row">
+        ${statPill(ic.dollar,"Recaudado mes","$"+totalMensualidades,"var(--green)")}
+        ${statPill(ic.alert,"Pendientes",pendientesMes,"var(--red)")}
+      </div>`;
+    body = `
       <div class="mat-grid ${state.adminViewMode === "list" ? "admin-list-view" : ""}">${cards}</div>`;
   } else if(state.adminTab==="uniformes"){
     const cards = adminAthletes.map(a=>{
@@ -512,18 +516,22 @@ export function renderAdmin(){
   }
 
   return `
-    <h1 class="page-title dia-title">Panel Administrativo</h1>
-    <p class="page-sub">Control de atletas, matrículas y torneos</p>
-    <div class="admin-layout"><aside class="admin-sidebar"><div class="admin-sidebar-title">Secciones</div><div class="admin-tabs">${tabs}${settingsMenu}</div></aside><main class="admin-content">${inSettings || costTypes[state.adminTab] ? "" : `<div class="stats-row">
+    <div class="admin-layout"><aside class="admin-sidebar"><div class="admin-sidebar-title">Secciones</div><div class="admin-tabs">${tabs}${settingsMenu}</div></aside><section class="admin-content" aria-labelledby="admin-section-title">
+    <header class="admin-section-header">
+      <p class="page-sub">Panel Administrativo</p>
+      <h1 class="page-title dia-title" id="admin-section-title">${sectionTitle}</h1>
+    </header>
+    ${inSettings || costTypes[state.adminTab] || ["news", "inscripciones"].includes(state.adminTab) ? "" : `<div class="stats-row">
       ${statPill(ic.users,"Total atletas", yearAthletes.length,"var(--pitch)")}
       ${statPill(ic.card,"Ingresos matrícula", "$"+totalIngresos,"var(--green)")}
       ${statPill(ic.trophy,"Ingresos torneos", "$"+torneoIngresos,"var(--red)")}
       ${statPill(ic.alert,"Matrículas pendientes", pendientes,"var(--red)")}
     </div>`}
     ${adminCategoryFilter}
+    ${sectionControls}
     ${reportLinks}
     ${state.adminTab==="matriculas" ? `<div class="charts-row"><div class="chart-card"><h4>Matrículas: pagado vs pendiente</h4><div class="chart-wrap short"><canvas id="chartAdminMatricula"></canvas></div></div></div>` : state.adminTab==="mensualidades" ? `<div class="charts-row"><div class="chart-card"><h4>Mensualidades: pagado vs pendiente</h4><div class="chart-wrap short"><canvas id="chartAdminMensualidades"></canvas></div></div></div>` : state.adminTab==="uniformes" ? `<div class="charts-row"><div class="chart-card"><h4>Uniformes: pagado vs pendiente</h4><div class="chart-wrap short"><canvas id="chartAdminUniformes"></canvas></div></div></div>` : state.adminTab==="torneos" ? `<div class="charts-row"><div class="chart-card"><h4>Recaudación por torneo ($)</h4><div class="chart-wrap short"><canvas id="chartAdminTorneos"></canvas></div></div><div class="chart-card"><h4>Inscritos a torneos por categoría</h4><div class="chart-wrap short"><canvas id="chartAdminCatTorneos"></canvas></div></div></div>` : ""}
-    ${body}</main></div>
+    ${body}</section></div>
   `;
 }
 

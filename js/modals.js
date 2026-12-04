@@ -283,11 +283,12 @@ export function openEditAthleteCostsModal(athleteId, costType, tournamentId){
   const athleteTournaments = tournament ? [tournament] : costType ? [] : (a.torneos || [])
     .map(link => state.torneos.find(t => String(t.id) === String(link.torneoId))).filter(Boolean);
   const title = tournament?.nombre || fields[0]?.[1];
+  const opener = document.activeElement;
   const tournamentCostFields = athleteTournaments.map(torneo => `<div><label for="ac-torneo-${escapeHtml(torneo.id)}">${escapeHtml(torneo.nombre)} ($)</label><input id="ac-torneo-${escapeHtml(torneo.id)}" type="number" min="0" step="0.01" required data-ac-torneo="${escapeHtml(torneo.id)}" value="${escapeHtml(a.pagosTorneos?.[torneo.id]?.monto ?? torneo.monto ?? 0)}"></div>`).join('');
   const html = `
     <div class="modal-overlay" id="modalOverlay">
-      <div class="modal cost-modal">
-        <div class="mh"><h3 class="dia-title">${escapeHtml(costType ? title : "Costos")} · ${escapeHtml(a.nombre)} ${escapeHtml(a.apellido)}</h3><button id="modalClose">${ic.x}</button></div>
+      <div class="modal cost-modal" role="dialog" aria-modal="true" aria-labelledby="athleteCostTitle">
+        <div class="mh"><h3 class="dia-title" id="athleteCostTitle">${escapeHtml(costType ? title : "Costos")} · ${escapeHtml(a.nombre)} ${escapeHtml(a.apellido)}</h3><button type="button" id="modalClose" aria-label="Cerrar">${ic.x}</button></div>
         <form id="athleteCostForm">
         <div class="config-row">
           <div class="config-cat">${a.categoria}</div>
@@ -300,13 +301,25 @@ export function openEditAthleteCostsModal(athleteId, costType, tournamentId){
         ${!costType || costType === "mensualidad" ? `<div class="config-info">
           <p>${ic.alert} La mensualidad se aplica a todos los meses pendientes del atleta.</p>
         </div>` : ""}
-        <button type="submit" class="save-btn">Guardar</button>
+        <div class="cost-modal-actions">
+          <button type="button" class="btn-outline" id="cancelAthleteCost">Cancelar</button>
+          <button type="submit" class="save-btn">Guardar</button>
+        </div>
         </form>
       </div>
     </div>`;
   document.getElementById("app").insertAdjacentHTML("beforeend", html);
-  document.getElementById("modalClose").onclick = closeModal;
-  document.getElementById("modalOverlay").addEventListener("click", e=>{ if(e.target.id==="modalOverlay") closeModal(); });
+  const overlay = document.getElementById("modalOverlay");
+  const closeButton = document.getElementById("modalClose");
+  const dismiss = () => {
+    closeModal();
+    opener?.focus();
+  };
+  closeButton.onclick = dismiss;
+  document.getElementById("cancelAthleteCost").onclick = dismiss;
+  overlay.onclick = event => { if (event.target === overlay) dismiss(); };
+  overlay.onkeydown = event => { if (event.key === "Escape") dismiss(); };
+  closeButton.focus();
   document.getElementById("athleteCostForm").onsubmit = event => {
     event.preventDefault();
     const form = event.currentTarget;
