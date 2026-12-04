@@ -44,11 +44,14 @@ export function attachPublicEvents() {
 
   // --- Trial Request Modal Events ---
   const btnTrialRequest = document.getElementById("btnTrialRequest");
+  let trialOpener = btnTrialRequest;
   if (btnTrialRequest) {
-    btnTrialRequest.onclick = () => {
-      openTrialModal();
-    };
+    btnTrialRequest.onclick = () => openTrialModal(btnTrialRequest);
   }
+  document.getElementById("app").addEventListener("click", event => {
+    const button = event.target.closest("button[data-trial-sede]");
+    if (button) openTrialModal(button, button.dataset.trialSede);
+  });
 
   const btnEnrollmentRequest = document.getElementById("btnEnrollmentRequest");
   const enrollmentModal = document.getElementById("enrollmentModal");
@@ -283,10 +286,11 @@ export function attachPublicEvents() {
     btnCloseSuccess.onclick = closeTrialModal;
   }
 
-  function openTrialModal() {
+  function openTrialModal(opener, sedeId = '') {
     const modal = document.getElementById("trialModal");
     if (modal) {
       trialDialogVersion++;
+      trialOpener = opener;
       modal.style.display = 'flex';
       document.body.style.overflow = 'hidden';
       // Reset state
@@ -296,8 +300,8 @@ export function attachPublicEvents() {
       document.getElementById("modalSuccess").style.display = 'none';
       document.getElementById("btnNextToForm").disabled = true;
       if (trialCategory) trialCategory.value = '';
-      if (trialSede) trialSede.value = '';
       trialForm?.reset();
+      if (trialSede) trialSede.value = sedeId;
       trialForm.dataset.category = '';
       trialForm.dataset.timeSlot = '';
       trialForm.dataset.preferredDate = '';
@@ -307,7 +311,7 @@ export function attachPublicEvents() {
       }
       updateTrialSchedule();
       generateCalendar();
-      trialSede?.focus();
+      (trialSede?.value ? trialCategory : trialSede)?.focus();
     }
   }
 
@@ -317,7 +321,10 @@ export function attachPublicEvents() {
       trialDialogVersion++;
       modal.style.display = 'none';
       document.body.style.overflow = '';
-      btnTrialRequest?.focus();
+      const sedeId = trialOpener?.dataset.trialSede;
+      const restoredOpener = trialOpener?.isConnected ? trialOpener : sedeId &&
+        document.querySelector(`button[data-trial-sede="${CSS.escape(sedeId)}"]`);
+      (restoredOpener || btnTrialRequest)?.focus();
     }
   }
 }

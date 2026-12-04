@@ -246,7 +246,8 @@
 /* SEDES PUBLIC */
 .sedes-grid-public { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px; }
 .sede-card-public {
-  display: block;
+  display: flex;
+  flex-direction: column;
   color: inherit;
   text-decoration: none;
   background: var(--white); 
@@ -257,15 +258,26 @@
   box-shadow: var(--shadow-sm);
 }
 .sede-card-public:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); }
-.sede-card-public:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
-.sede-map-label { display: inline-flex; gap: 6px; color: #17457b; font-size: 14px; font-weight: 700; }
-.sede-card-public:hover .sede-map-label,
-.sede-card-public:focus-visible .sede-map-label { text-decoration: underline; }
+.sede-trial-hours { padding: 12px 14px; margin-bottom: 16px; border-radius: var(--radius-md); background: #eef4fa; color: #102a4d; font-size: 14px; }
+.sede-trial-hours h4, .sede-trial-hours p { margin: 0 0 4px; }
+.sede-trial-hours ul { margin: 0; padding-left: 19px; }
+.sede-public-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
+.sede-public-actions :is(button, a) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; padding: 9px 12px; border: 1px solid #17457b; border-radius: 8px;
+  font: inherit; font-size: 14px; font-weight: 700; text-align: center; text-decoration: none;
+}
+.sede-public-actions svg { flex: none; }
+.sede-public-actions :focus-visible { outline: 2px solid #17457b; outline-offset: 3px; }
+.btn-sede-trial { background: #17457b; color: #fff; cursor: pointer; }
+.btn-sede-trial:hover { background: #102a4d; }
+.sede-map-label { color: #17457b; }
+.sede-map-label:hover { background: #eef4fa; text-decoration: underline; }
 .sede-img-wrapper { position: relative; height: 200px; overflow: hidden; }
 .sede-img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
 .sede-card-public:hover .sede-img { transform: scale(1.05); }
 .sede-img-placeholder { width: 100%; height: 100%; background: var(--primary-gradient); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 48px; }
-.sede-info { padding: 24px; }
+.sede-info { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 24px; }
 .sede-info h3 { font-size: 22px; margin: 0 0 8px; color: var(--text-primary); }
 .sede-desc { color: var(--text-secondary); font-size: 14px; margin: 0 0 16px; }
 .sede-meta { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; font-size: 13px; color: var(--text-muted); }

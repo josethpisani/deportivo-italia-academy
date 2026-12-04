@@ -37,6 +37,16 @@ export function renderPublicHome() {
   /* Legacy duplicated template kept out of the render path. */
   const c = state.siteContent.hero;
   const sedes = state.sedes.filter(s => s.estado === 'activa');
+  const trialTimes = new Map();
+  for (const category of CATEGORIES) {
+    const time = trialTimeForCategory(category);
+    if (!trialTimes.has(time)) trialTimes.set(time, []);
+    trialTimes.get(time).push(category);
+  }
+  const now = new Date();
+  const trialHours = Array.from(trialTimes, ([time, categories]) =>
+    `<li><strong>${formatTrialTime(time)}</strong> · ${categories.map(category => categoryWithBirthYears(category, now)).join(", ")}</li>`
+  ).join("");
   
   /*
   return `
@@ -323,8 +333,7 @@ export function renderPublicHome() {
               const query = [venue, address || "Panamá"].join(", ");
               const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
               return `
-              <a class="sede-card-public" href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer"
-                aria-label="Ver ${escapeHtml(name)} en Google Maps (abre en otra pestaña)">
+              <article class="sede-card-public">
                 <div class="sede-img-wrapper">
                   ${sede.codigo === 'BR' || sede.id === 'sed_brisas' ? `<img src="/img/sede-brisas.webp" srcset="/img/sede-brisas-480.webp 480w, /img/sede-brisas-800.webp 800w, /img/sede-brisas.webp 1200w" sizes="${sedeImageSizes}" alt="Cancha de la sede Brisas" class="sede-img" style="object-position: center 67%" loading="lazy" decoding="async">` :
                     sede.codigo === 'PV' || sede.id === 'sed_panama_viejo' ? `<img src="/img/panama-viejo.webp" srcset="/img/panama-viejo-480.webp 480w, /img/panama-viejo-800.webp 800w, /img/panama-viejo.webp 1440w" sizes="${sedeImageSizes}" alt="Sede Panamá Viejo" class="sede-img" loading="lazy" decoding="async">` : sede.imagen_principal
@@ -339,9 +348,19 @@ export function renderPublicHome() {
                     ${address ? `<span>${ic.mapPin} ${escapeHtml(address)}</span>` : ""}
                     <span>${ic.mail} ${escapeHtml(sede.email || "")}</span>
                   </div>
-                  <span class="sede-map-label">Ver en Google Maps <span aria-hidden="true">↗</span></span>
+                  <div class="sede-trial-hours">
+                    <h4>Prácticas de prueba</h4>
+                    <p>Lunes y miércoles</p>
+                    <ul>${trialHours}</ul>
+                  </div>
+                  <div class="sede-public-actions">
+                    <button type="button" class="btn-sede-trial" data-trial-sede="${escapeHtml(sede.id)}"
+                      aria-label="Solicitar prueba en ${escapeHtml(name)}">${ic.calendar} Solicitar prueba en esta sede</button>
+                    <a class="sede-map-label" href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer"
+                      aria-label="Cómo llegar a ${escapeHtml(name)} (Google Maps, abre en otra pestaña)">${ic.mapPin} Cómo llegar <span aria-hidden="true">↗</span></a>
+                  </div>
                 </div>
-              </a>
+              </article>
             `;
             }).join("")}
           </div>
@@ -424,7 +443,7 @@ export function renderPublicHome() {
               </ul>
             </div>
             <div class="footer-links">
-              <h4>Sedes</h4>
+              <h4>Acceso Staff por sede</h4>
               <ul>
                 <li><a href="/acceso?sede=PV">${sedeDisplayName({ codigo: "PV" })}</a></li>
                 <li><a href="/acceso?sede=BR">${sedeDisplayName({ codigo: "BR" })}</a></li>
