@@ -926,6 +926,18 @@ button.cal-day:focus-visible { outline: 2px solid var(--primary); outline-offset
 .news-copy { padding: 20px; }
 .news-copy time { color: #526275; font-size: 13px; }
 .news-copy h3 { margin: 8px 0; color: #123e6b; }
+.news-instagram-action { display: inline-block; margin-top: 8px; color: #123e6b; font-size: .875rem; font-weight: 700; text-decoration: underline; }
+
+#enrollmentForm [hidden], #enrollmentForm[hidden] { display: none; }
+#enrollmentForm h3 { margin: 0 0 16px; }
+#enrollmentForm input[type="file"] { width: 100%; min-width: 0; }
+.enrollment-profile { padding: 10px 12px; border-radius: var(--radius-lg); background: #eef4fb; color: #123e6b; }
+.enrollment-error { color: #a62129; font-weight: 600; }
+.enrollment-error:empty { margin: 0; }
+.enrollment-back { margin-top: 10px; min-height: 44px; }
+.contact-email-help { margin: 0 0 16px; }
+.contact-whatsapp-link { display: inline-flex; align-items: center; min-height: 44px; border-radius: 8px; padding: 0 12px; background: #146344; color: #fff !important; font-weight: 700; }
+.contact-whatsapp-link:hover { background: #0b4931; }
 .news-title-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; text-align: left; }
 .news-title-row h3 { min-width: 0; margin: 0; }
 .news-instagram-logo {

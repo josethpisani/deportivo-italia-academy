@@ -1,9 +1,9 @@
 import { state } from "../state.js";
-import { CATEGORIES, tournamentEnrollmentCategories } from "../constants.js";
+import { CATEGORIES, categoryWithBirthYears, normalizeCategory, tournamentEnrollmentCategories } from "../constants.js";
 import { ic } from "../icons.js";
 import { escapeHtml, staffYearAthletes, matchesStaffYear } from "../utils.js";
 import { statPill, badge } from "../render-helpers.js";
-import { registrationFields } from "../registration-fields.js";
+import { registrationCategoryOptions, registrationFields } from "../registration-fields.js";
 import { renderNewsAdmin } from "../news.js";
 import { galleryGroups, galleryMedia } from "../gallery.js";
 
@@ -392,13 +392,23 @@ export function renderAdmin(){
     const cards = requests.map(request => {
       const status = request.status || "pendiente";
       const id = escapeHtml(request.id || "");
+      const category = normalizeCategory(request.category);
+      const submittedAt = new Date(request.created_at || Date.now());
+      const seasonDate = Number.isFinite(submittedAt.getTime()) ? submittedAt : new Date();
+      const options = registrationCategoryOptions(category);
       const actions = status === "pendiente" ? `
+        <label class="registration-category">Categoría de inscripción
+          <select data-registration-category required>
+            ${CATEGORIES.includes(category) ? "" : '<option value="">Selecciona una categoría</option>'}
+            ${options.map(option => `<option value="${option}">${categoryWithBirthYears(option, seasonDate)}</option>`).join("")}
+          </select>
+        </label>
         <button type="button" class="bp" data-registration-accept="${id}">${ic.check} Aceptar</button>
         <button type="button" class="bd" data-registration-decline="${id}">${ic.x} Declinar</button>
       ` : request.athlete_id ? badge("Atleta creado", "good") : "";
       return `<article class="mat-card registration-card">
         <header class="registration-card-header">
-          <div><h3>${escapeHtml(request.athlete_name || "Atleta")}</h3><p>${id} · ${escapeHtml(request.category || "Sin categoría")}</p></div>
+          <div><h3>${escapeHtml(request.athlete_name || "Atleta")}</h3><p>${id} · ${escapeHtml(category ? categoryWithBirthYears(category, seasonDate) : "Categoría por asignar")}</p></div>
           ${badge(status, status === "aceptada" ? "good" : status === "declinada" ? "bad" : "warn")}
         </header>
         ${renderRegistrationDetails(request)}

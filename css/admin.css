@@ -11,6 +11,7 @@
 .registration-card-header,.registration-documents,.registration-card .btns{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .registration-card-header h3,.registration-card-header p{margin:0}
 .registration-card-header p{color:var(--muted);font-size:12px}
+.registration-category{display:grid;gap:4px;flex-basis:100%;justify-items:start}
 .registration-details{padding-top:10px;border-top:1px solid var(--chalk-dim)}
 .registration-details summary{cursor:pointer;font-weight:700}
 .registration-details dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin:12px 0}

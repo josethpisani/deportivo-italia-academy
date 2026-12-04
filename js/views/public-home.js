@@ -197,26 +197,39 @@ export function renderPublicHome() {
       <div class="modal-overlay" id="enrollmentModal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="enrollmentModalTitle">
         <div class="modal modal-trial">
           <button class="modal-close" id="closeEnrollmentModal" aria-label="Cerrar">${ic.x}</button>
-          <div class="modal-header"><h2 id="enrollmentModalTitle">${ic.users} Inscribir jugador</h2><p class="modal-subtitle">Déjanos tus datos y te contactaremos para completar la inscripción.</p></div>
-          <form id="enrollmentForm" class="modal-body">
-            <div class="form-row"><div class="form-group"><label for="enrollAthleteName">Nombre completo del jugador *</label><input id="enrollAthleteName" name="athlete_name" required></div><div class="form-group"><label for="enrollAthleteAge">Edad *</label><input id="enrollAthleteAge" name="athlete_age" type="number" min="3" max="18" required></div></div>
-            <div class="form-row"><div class="form-group"><label for="enrollCategory">Categoría *</label><select id="enrollCategory" name="category" required><option value="">Selecciona categoría</option>${renderCategoryOptions()}</select></div><div class="form-group"><label for="enrollSede">Sede *</label><select id="enrollSede" name="sede_id" required><option value="">Selecciona sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div></div>
-            <div class="form-row">${registrationFields.map(([name, label, type = "text", required = true]) => {
+          <div class="modal-header"><h2 id="enrollmentModalTitle">${ic.users} Inscribir jugador</h2><p class="modal-subtitle">Completa ambos pasos para enviar la solicitud. Ten a mano las cédulas del atleta y del representante en PDF, JPG o PNG, de hasta 2 MB cada una.</p></div>
+          <form id="enrollmentForm" class="modal-body" novalidate>
+            <section id="enrollContactStep" aria-labelledby="enrollContactTitle">
+              <h3 id="enrollContactTitle" tabindex="-1">Paso 1 de 2 · Atleta y contacto</h3>
+              <div class="form-group"><label for="enrollAthleteName">Nombre completo del jugador *</label><input id="enrollAthleteName" name="athlete_name" maxlength="250" required></div>
+              <div class="form-row">
+                <div class="form-group"><label for="enroll-birth_date">Fecha de nacimiento *</label><input id="enroll-birth_date" name="birth_date" type="date" required></div>
+                <div class="form-group"><label for="enrollSede">Sede *</label><select id="enrollSede" name="sede_id" required><option value="">Selecciona sede</option>${sedes.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nombre)}</option>`).join('')}</select></div>
+              </div>
+              <p class="enrollment-profile" id="enrollProfile" role="status">La edad y la categoría sugerida se calculan a partir de la fecha de nacimiento.</p>
+              <div class="form-group"><label for="enrollRepresentative">Nombre completo del acudiente *</label><input id="enrollRepresentative" name="representative_name" maxlength="250" required></div>
+              <div class="form-row"><div class="form-group"><label for="enrollPhone">Teléfono *</label><input id="enrollPhone" name="phone" type="tel" pattern="(?:\\+?507[\\s\\-]?)?[2-9][0-9]{3}[\\s\\-]?[0-9]{4}" title="Ejemplo: +507 6000-0000" required></div><div class="form-group"><label for="enrollEmail">Correo electrónico *</label><input id="enrollEmail" name="email" type="email" maxlength="250" required></div></div>
+              <button type="submit" class="btn-next">Continuar a ficha y documentos</button>
+            </section>
+            <section id="enrollDetailsStep" aria-labelledby="enrollDetailsTitle" hidden>
+            <h3 id="enrollDetailsTitle" tabindex="-1">Paso 2 de 2 · Ficha y documentos</h3>
+            <div class="form-row">${registrationFields.filter(([name]) => name !== "birth_date").map(([name, label, type = "text", required = true]) => {
               const control = Array.isArray(type)
                 ? `<select id="enroll-${name}" name="${name}" ${required ? "required" : ""}><option value="">Selecciona una opción</option>${type.map(option => `<option>${option}</option>`).join("")}</select>`
                 : `<input id="enroll-${name}" name="${name}" type="${type}" maxlength="250" ${required ? "required" : ""}>`;
               return `<div class="form-group"><label for="enroll-${name}">${label}${required ? " *" : ""}</label>${control}</div>`;
             }).join("")}</div>
-            <div class="form-group"><label for="enrollRepresentative">Nombre completo del acudiente *</label><input id="enrollRepresentative" name="representative_name" required></div>
-            <div class="form-row"><div class="form-group"><label for="enrollPhone">Teléfono *</label><input id="enrollPhone" name="phone" type="tel" pattern="(?:\\+?507[\\s-]?)?[2-9][0-9]{3}[\\s-]?[0-9]{4}" title="Ejemplo: +507 6000-0000" required></div><div class="form-group"><label for="enrollEmail">Correo electrónico *</label><input id="enrollEmail" name="email" type="email" required></div></div>
-            <div class="form-group"><label for="enrollNotes">Comentarios</label><textarea id="enrollNotes" name="notes" rows="3" placeholder="Horario preferido, experiencia u otra información"></textarea></div>
+            <div class="form-group"><label for="enrollNotes">Comentarios</label><textarea id="enrollNotes" name="notes" rows="3" maxlength="250" placeholder="Horario preferido, experiencia u otra información"></textarea></div>
             <p id="enrollDocumentsHelp">Adjunta las dos cédulas en PDF, JPG o PNG. Máximo 2 MB por archivo.</p>
             <p id="enrollDocumentsPurpose">Usamos las cédulas para verificar la identidad del atleta y su representante durante la revisión de la inscripción. Solo los administradores autorizados de la sede elegida pueden descargarlas. Para consultas, escribe a <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p>
             <div class="form-row">
               <div class="form-group"><label for="enrollAthleteDocument">Archivo de cédula del atleta *</label><input id="enrollAthleteDocument" name="athlete_document_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="enrollDocumentsHelp enrollDocumentsPurpose" required></div>
               <div class="form-group"><label for="enrollRepresentativeDocument">Archivo de cédula del representante *</label><input id="enrollRepresentativeDocument" name="representative_document_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="enrollDocumentsHelp enrollDocumentsPurpose" required></div>
             </div>
-            <button type="submit" class="btn-submit-trial">${ic.send} Enviar solicitud de inscripción</button>
+            <p id="enrollError" class="enrollment-error" role="alert"></p>
+            <button type="submit" id="enrollSubmit" class="btn-submit-trial">${ic.send} Enviar solicitud de inscripción</button>
+            <button type="button" id="enrollBack" class="btn-outline enrollment-back">Volver a atleta y contacto</button>
+            </section>
           </form>
           <div class="modal-success" id="enrollmentSuccess" style="display:none"><div class="success-icon">${ic.checkCircle}</div><h3>¡Solicitud recibida!</h3><p id="enrollmentConfirmation">Te contactaremos para confirmar los siguientes pasos.</p><button type="button" class="btn-close-success" id="btnCloseEnrollment">${ic.check} Cerrar</button></div>
         </div>
@@ -382,7 +395,7 @@ export function renderPublicHome() {
                   <span class="contacto-icon">${ic.messageSquare}</span>
                   <div>
                     <strong>WhatsApp</strong>
-                    <p><a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer">${whatsappNumber}</a></p>
+                    <p><a class="contact-whatsapp-link" href="${whatsappUrl}" target="_blank" rel="noopener noreferrer">Escríbenos por WhatsApp</a></p>
                   </div>
                 </div>
                 <div class="contacto-item">
@@ -402,6 +415,7 @@ export function renderPublicHome() {
             </div>
             <form class="contacto-form" id="contactForm">
               <h3>Escríbenos</h3>
+              <p class="contact-email-help">El botón abrirá tu aplicación de correo con el mensaje preparado para que lo envíes desde allí.</p>
               <div class="form-row">
                 <input type="text" name="nombre" placeholder="Nombre completo" required>
                 <input type="email" name="email" placeholder="Correo electrónico" required>

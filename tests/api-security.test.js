@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createDataHandler, createDatabaseProvider } from "../api/data.js";
 import { allowRequest } from "../lib/request-security.js";
 import { renderParentGameCalendar, renderParentUpcomingGames } from "../js/portal-records.js";
+import { currentSeasonYear } from "../js/constants.js";
 import { apiRequest, testDatabase, PV, BR, parentPV, parentBR, staffCookie, parentCookie, testPassword } from "./helpers/database.js";
 
 let fixture;
@@ -333,7 +334,7 @@ test("news returns a cacheable WebP cover separately and retains it when editing
 });
 
 test("registration attachments, acceptance, first activation and document downloads work together", async () => {
-  const value = { sede_id: PV, athlete_document: "TEST-000", gender: "Masculino", birth_date: "2013-01-01", address: "Dirección de prueba", school: "Colegio de prueba", shirt_size: "8", shorts_size: "8", athlete_name: "Niño Prueba", representative_name: "Representante Prueba", phone: "60000000", email: "registration@example.invalid", athlete_age: 13, category: "U14" };
+  const value = { sede_id: PV, athlete_document: "TEST-000", gender: "Masculino", birth_date: `${currentSeasonYear() - 12}-01-01`, address: "Dirección de prueba", school: "Colegio de prueba", shirt_size: "8", shorts_size: "8", athlete_name: "Niño Prueba", representative_name: "Representante Prueba", phone: "60000000", email: "registration@example.invalid", athlete_age: 5, category: "U4" };
   const { body, file } = registrationUpload(value);
   let receipt;
   const handler = createDataHandler({ getDatabase: fixture.provider, sendReceipt: async value => {
@@ -347,9 +348,11 @@ test("registration attachments, acceptance, first activation and document downlo
   assert.deepEqual(receipt, {
     kind: "registration", email: value.email, athlete: value.athlete_name,
     branch: (await fixture.sql`SELECT nombre FROM sedes WHERE id = ${PV}`)[0].nombre,
-    category: value.category, reference: id
+    category: "U12", reference: id
   });
-  const accepted = await post({ key: "registration_admin", action: "accept", request_id: id });
+  const acceptance = { key: "registration_admin", action: "accept", request_id: id };
+  assert.equal((await post({ ...acceptance, category: "U4" })).code, 400);
+  const accepted = await post({ ...acceptance, category: "U14" });
   assert.equal(accepted.code, 200);
   assert.equal((await post({ key: "registration_admin", action: "accept", request_id: id })).code, 409);
   const list = (await request({ query: { key: "parent_admin" }, cookie: staffCookie() })).body;
@@ -365,6 +368,7 @@ test("registration attachments, acceptance, first activation and document downlo
   assert.equal(login.body.athletes.length, 1);
   assert.equal(login.body.athletes[0].nombre, "Niño");
   assert.equal(login.body.athletes[0].categoria, "U14");
+  assert.equal(login.body.athletes[0].edad, 12);
   for (const kind of ["atleta", "representante"]) {
     const query = { key: "registration_document", id, kind };
     const document = await request({ query, cookie: staffCookie() });

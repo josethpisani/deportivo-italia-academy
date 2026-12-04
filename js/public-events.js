@@ -1,5 +1,6 @@
 import { state } from "./state.js";
 import { CONTACT_EMAIL, categoryWithBirthYears } from "./constants.js";
+import { registrationProfile } from "./registration-fields.js";
 
 import { formatTrialDate, formatTrialTime, trialTimeForCategory } from "./trial-date-time.js";
 
@@ -56,24 +57,87 @@ export function attachPublicEvents() {
   const btnEnrollmentRequest = document.getElementById("btnEnrollmentRequest");
   const enrollmentModal = document.getElementById("enrollmentModal");
   const enrollmentForm = document.getElementById("enrollmentForm");
-  const closeEnrollment = () => { if (enrollmentModal) enrollmentModal.style.display = 'none'; document.body.style.overflow = ''; };
-  if (btnEnrollmentRequest && enrollmentModal) btnEnrollmentRequest.onclick = () => { enrollmentModal.style.display = 'flex'; document.body.style.overflow = 'hidden'; };
+  const contactStep = document.getElementById('enrollContactStep');
+  const detailsStep = document.getElementById('enrollDetailsStep');
+  const birthDate = document.getElementById('enroll-birth_date');
+  const profileStatus = document.getElementById('enrollProfile');
+  const enrollmentError = document.getElementById('enrollError');
+  const enrollmentSuccess = document.getElementById('enrollmentSuccess');
+  const enrollmentSubmit = document.getElementById('enrollSubmit');
+  const enrollmentBack = document.getElementById('enrollBack');
+  const enrollmentSubmitLabel = enrollmentSubmit?.innerHTML;
+
+  function updateEnrollmentProfile() {
+    const profile = registrationProfile(birthDate.value);
+    birthDate.setCustomValidity(birthDate.value && !profile ? 'Revisa la fecha de nacimiento del atleta.' : '');
+    profileStatus.textContent = profile
+      ? `Edad: ${profile.age} años · Categoría sugerida: ${profile.category ? categoryWithBirthYears(profile.category) : 'Por asignar por la academia'}`
+      : 'La edad y la categoría sugerida se calculan a partir de la fecha de nacimiento.';
+  }
+
+  function showEnrollmentStep(showDetails) {
+    contactStep.hidden = showDetails;
+    detailsStep.hidden = !showDetails;
+    (showDetails ? detailsStep : contactStep).querySelector('h3').focus();
+  }
+
+  const closeEnrollment = () => {
+    if (enrollmentSubmit?.disabled) return;
+    enrollmentModal.style.display = 'none';
+    document.body.style.overflow = '';
+    btnEnrollmentRequest?.focus();
+  };
+  if (btnEnrollmentRequest && enrollmentModal) btnEnrollmentRequest.onclick = () => {
+    enrollmentModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    if (enrollmentForm.hidden) {
+      enrollmentForm.hidden = false;
+      enrollmentSuccess.style.display = 'none';
+      showEnrollmentStep(false);
+    } else {
+      showEnrollmentStep(contactStep.hidden);
+    }
+  };
   document.getElementById('closeEnrollmentModal')?.addEventListener('click', closeEnrollment);
   document.getElementById('btnCloseEnrollment')?.addEventListener('click', closeEnrollment);
   enrollmentModal?.addEventListener('click', e => { if (e.target === enrollmentModal) closeEnrollment(); });
+  enrollmentModal?.addEventListener('keydown', event => { if (event.key === 'Escape') closeEnrollment(); });
+  birthDate?.addEventListener('input', updateEnrollmentProfile);
+  enrollmentBack?.addEventListener('click', () => showEnrollmentStep(false));
+  enrollmentForm?.addEventListener('input', () => { enrollmentError.textContent = ''; });
   if (enrollmentForm) enrollmentForm.onsubmit = async (e) => {
     e.preventDefault();
+    if (enrollmentSubmit.disabled) return;
+    enrollmentError.textContent = '';
+    updateEnrollmentProfile();
+    for (const control of contactStep.querySelectorAll('input, select')) {
+      if (control.validity.valid) continue;
+      showEnrollmentStep(false);
+      control.reportValidity();
+      return;
+    }
+    if (detailsStep.hidden) {
+      showEnrollmentStep(true);
+      return;
+    }
+    for (const control of detailsStep.querySelectorAll('input, select, textarea')) {
+      if (!control.reportValidity()) return;
+    }
     const formData = new FormData(enrollmentForm);
     const data = Object.fromEntries(formData.entries());
-    data.athlete_age = Number(data.athlete_age);
-    const button = enrollmentForm.querySelector('button[type="submit"]');
-    if (button) { button.disabled = true; button.textContent = 'Enviando...'; }
+    enrollmentSubmit.disabled = true;
+    enrollmentBack.disabled = true;
+    enrollmentSubmit.textContent = 'Enviando...';
     try {
       const documentFields = [['athlete_document_file', 'del atleta'], ['representative_document_file', 'del representante']];
       const [athleteDocument, representativeDocument] = documentFields.map(([field, label]) => {
         const file = formData.get(field);
-        if (!(file instanceof File) || !file.size) throw new Error(`Adjunta la cédula ${label}.`);
-        if (file.size > 2_000_000) throw new Error(`La cédula ${label} supera el máximo de 2 MB.`);
+        if (!(file instanceof File) || !file.size || file.size > 2_000_000) {
+          enrollmentForm.elements[field].focus();
+          throw new Error(file?.size > 2_000_000
+            ? `La cédula ${label} supera el máximo de 2 MB. Selecciona un archivo más ligero.`
+            : `Adjunta la cédula ${label}.`);
+        }
         delete data[field];
         return file;
       });
@@ -89,14 +153,20 @@ export function attachPublicEvents() {
       const result = await res.json();
       if (!res.ok || !result.success) throw new Error(result.error || 'No se pudo enviar la solicitud');
       enrollmentForm.reset();
-      enrollmentForm.style.display = 'none';
-      document.getElementById('enrollmentSuccess').style.display = 'block';
+      updateEnrollmentProfile();
+      enrollmentForm.hidden = true;
+      enrollmentSuccess.style.display = 'block';
       const receipt = result.email_sent ? ' Enviamos la confirmación a tu correo.' : '';
       document.getElementById('enrollmentConfirmation').textContent = `Solicitud ${result.id} recibida para ${data.athlete_name}. Te contactaremos pronto.${receipt}`;
+      document.getElementById('btnCloseEnrollment').focus();
     } catch (err) {
-      alert(err.message || 'No se pudo enviar la solicitud. Intenta nuevamente.');
+      enrollmentError.textContent = err instanceof TypeError || err instanceof SyntaxError
+        ? 'No se pudo confirmar el envío. Intenta nuevamente.'
+        : err.message || 'No se pudo enviar la solicitud. Intenta nuevamente.';
     } finally {
-      if (button) { button.disabled = false; button.textContent = 'Enviar solicitud de inscripción'; }
+      enrollmentSubmit.disabled = false;
+      enrollmentBack.disabled = false;
+      enrollmentSubmit.innerHTML = enrollmentSubmitLabel;
     }
   };
 

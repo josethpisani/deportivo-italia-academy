@@ -2,7 +2,7 @@
 // Multi-branch support for Deportivo Italia Academy
 
 import { neon } from "@neondatabase/serverless";
-import { registrationFields } from "../js/registration-fields.js";
+import { registrationCategoryOptions, registrationFields, registrationProfile } from "../js/registration-fields.js";
 import { CATEGORIES, currentSeasonYear, normalizeCategory, tournamentEnrollmentCategories } from "../js/constants.js";
 import { MAX_TRIAL_AGE, trialTimeForCategory } from "../js/trial-date-time.js";
 import { galleryCategories, galleryVideoMaxBytes, galleryVideoMaxLabel } from "../js/gallery.js";
@@ -672,7 +672,11 @@ return async function handler(req, res) {
       const existingAthlete = athletes.find(item => item.sede_id === staffSession.sede_id && String(item.registration_request_id || '') === String(request.id));
 
       const nameParts = String(request.athlete_name || "Jugador").trim().split(/\s+/);
-      const category = String(request.category || "U8").toUpperCase();
+      const suggestedCategory = normalizeCategory(request.category);
+      const category = normalizeCategory(req.body.category ?? suggestedCategory);
+      if (!registrationCategoryOptions(suggestedCategory).includes(category)) {
+        return res.status(400).json({ error: "Selecciona la categoría sugerida o una superior." });
+      }
       const configKey = `config:${staffSession.sede_id}`;
       const [settings] = await sql`SELECT value FROM app_data WHERE key = ${configKey}
         OR (key = 'config' AND (sede_id IS NULL OR sede_id = ${staffSession.sede_id}))
@@ -686,7 +690,7 @@ return async function handler(req, res) {
       const athleteId = existingAthlete?.id || athlete.id;
       const normalizedEmail = String(request.email || "").trim().toLowerCase();
       if (!normalizedEmail) return res.status(400).json({ error: "La solicitud debe tener el correo del representante." });
-      const accepted = { ...request, status: "aceptada", athlete_id: athleteId, updated_at: new Date().toISOString() };
+      const accepted = { ...request, category: existingAthlete?.categoria || category, status: "aceptada", athlete_id: athleteId, updated_at: new Date().toISOString() };
       const [result] = await sql`
         WITH accepted_request AS (
           UPDATE app_data
@@ -1004,12 +1008,10 @@ return async function handler(req, res) {
         if (!representativeDocument) return res.status(400).json({ error: "Adjunta la cédula del representante en PDF, JPG o PNG." });
         const branches = await sql`SELECT nombre FROM sedes WHERE id = ${targetSedeId || ""} AND estado = 'activa'`;
         if (!branches.length) return res.status(400).json({ error: "Selecciona una sede activa" });
-        const age = Number(value?.athlete_age);
-        const category = value?.category;
         const request = {
           id: `INS-${randomBytes(6).toString("hex").toUpperCase()}`,
           sede_id: targetSedeId, status: "pendiente", created_at: new Date().toISOString(),
-          athlete_age: age, category, has_identity_documents: true
+          has_identity_documents: true
         };
         const fields = [
           ...registrationFields,
@@ -1026,15 +1028,13 @@ return async function handler(req, res) {
           }
           request[name] = answer;
         }
-        const birthDate = new Date(request.birth_date + "T00:00:00Z");
-        if (!Number.isInteger(age) || age < 3 || age > 18 ||
-            !CATEGORIES.includes(category) ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(request.birth_date) ||
-            !Number.isFinite(birthDate.getTime()) || birthDate.toISOString().slice(0, 10) !== request.birth_date ||
-            birthDate > new Date() || !validReceiptEmail(request.email) ||
+        const profile = registrationProfile(request.birth_date);
+        if (!profile || !validReceiptEmail(request.email) ||
             !/^(?:\+?507[\s-]?)?[2-9]\d{3}[\s-]?\d{4}$/.test(request.phone)) {
-          return res.status(400).json({ error: "Revisa la edad, categoría, fecha de nacimiento, correo y teléfono" });
+          return res.status(400).json({ error: "Revisa la fecha de nacimiento, el correo y el teléfono." });
         }
+        request.athlete_age = profile.age;
+        request.category = profile.category;
         await sql`
           WITH saved_request AS (
             INSERT INTO app_data (key, value, updated_at)

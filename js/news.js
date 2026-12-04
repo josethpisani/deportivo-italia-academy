@@ -36,7 +36,12 @@ export function renderNews() {
         const instagram = /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel)\/[A-Za-z0-9_-]+\/$/.test(item.instagram) ? item.instagram : "";
         const cover = item.image || (instagram && (savedCovers[instagram] || `${instagram.replace("/reel/", "/p/")}media/?size=l`));
         const tag = instagram ? "a" : "article";
-        const linkLabel = item.title ? `${item.title} · Ver en Instagram` : "Ver publicación en Instagram";
+        const summary = item.summary?.trim() || "";
+        const genericTitle = item.title?.trim().toLowerCase() === "deportivo italia academy";
+        const title = (genericTitle || !item.title) && summary && summary.length <= 120
+          ? summary[0].toLocaleUpperCase("es-PA") + summary.slice(1)
+          : item.title;
+        const linkLabel = title ? `${title} · Ver en Instagram` : "Ver publicación en Instagram";
         const link = instagram ? `href="${esc(instagram)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(linkLabel)}"` : "";
         return `
         <${tag} class="news-card ${index === 0 && item.featured ? "news-featured" : ""}" ${link}>
@@ -44,9 +49,9 @@ export function renderNews() {
           <div class="news-copy">
             <time datetime="${esc(item.created_at)}">${formatDate(item.created_at)}</time>
             ${instagram ? `<div class="news-title-row">
-              ${item.title ? `<h3>${esc(item.title)}</h3>` : ""}
+              ${title ? `<h3>${esc(title)}</h3>` : ""}
               <span class="news-instagram-logo" aria-hidden="true">${ic.instagram}</span>
-            </div>` : (item.title ? `<h3>${esc(item.title)}</h3>` : "")}
+            </div><span class="news-instagram-action">Ver en Instagram</span>` : (title ? `<h3>${esc(title)}</h3>` : "")}
           </div>
         </${tag}>`;
       }).join("") || "<p>Aún no hay noticias publicadas.</p>"}</div>
@@ -59,7 +64,7 @@ export function renderNewsAdmin() {
   return `<section class="config-section">
     <h3 class="dia-title">${item ? "Editar noticia" : "Nueva noticia"}</h3>
     <form id="newsForm" class="news-form">
-      <label>Título (opcional)<input name="title" maxlength="120" value="${esc(item?.title || "")}"></label>
+      <label>Título (opcional)<input name="title" maxlength="120" placeholder="Ej. Calendario de juegos de la Copa Doce" value="${esc(item?.title || "")}"></label>
       <label>Resumen (opcional)<textarea name="summary" maxlength="2000" rows="5">${esc(item?.summary || "")}</textarea></label>
       <p>Agrega una foto o un enlace de Instagram. También puedes incluir ambos.</p>
       <label>${item?.image ? "Reemplazar portada" : "Foto"} · JPG, PNG o WebP, hasta 20 MB. Se optimiza al guardar.

@@ -577,9 +577,11 @@ export function attachEvents(){
     }
   });
   document.querySelectorAll('[data-registration-accept]').forEach(btn => btn.onclick = async () => {
+    const category = btn.closest('.registration-card').querySelector('[data-registration-category]');
+    if (!category.reportValidity()) return;
     if (!confirm('¿Aceptar la inscripción? Se creará el atleta y se vinculará al representante.')) return;
     btn.disabled = true;
-    const result = await registrationAdminRequest({ action: 'accept', request_id: btn.dataset.registrationAccept });
+    const result = await registrationAdminRequest({ action: 'accept', request_id: btn.dataset.registrationAccept, category: category.value });
     if (!result.success) {
       btn.disabled = false;
       alert(result.error || 'No se pudo aceptar la inscripción.');
