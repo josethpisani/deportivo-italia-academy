@@ -587,9 +587,13 @@ export function attachEvents(){
       alert(result.error || 'No se pudo aceptar la inscripción.');
       return;
     }
-    alert(result.parent_status === 'activo'
-      ? 'Inscripción aceptada. El atleta quedó vinculado a la cuenta del representante.'
-      : 'Inscripción aceptada. Habilita el primer acceso en Configuración → Portal de Padres.');
+    const accessMessage = result.parent_status === 'activo'
+      ? 'El atleta quedó vinculado al Portal de Padres.'
+      : 'Revisa el estado del representante en Configuración → Portal de Padres.';
+    const emailMessage = result.email_sent
+      ? 'Se envió la confirmación al representante.'
+      : 'No se pudo enviar la confirmación. Puedes compartir el acceso desde Configuración → Portal de Padres.';
+    alert(`Inscripción aceptada. ${accessMessage} ${emailMessage}`);
     await Promise.all([loadData(), loadAdminRegistrationRequests()]);
   });
   document.querySelectorAll('[data-registration-decline]').forEach(btn => btn.onclick = async () => {

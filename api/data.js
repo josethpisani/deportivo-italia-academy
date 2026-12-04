@@ -689,7 +689,9 @@ return async function handler(req, res) {
       };
       const athleteId = existingAthlete?.id || athlete.id;
       const normalizedEmail = String(request.email || "").trim().toLowerCase();
-      if (!normalizedEmail) return res.status(400).json({ error: "La solicitud debe tener el correo del representante." });
+      if (!validReceiptEmail(normalizedEmail)) return res.status(400).json({ error: "La solicitud debe tener un correo válido del representante." });
+      const activationToken = randomBytes(32).toString("hex");
+      const activationHash = hashToken(activationToken);
       const accepted = { ...request, category: existingAthlete?.categoria || category, status: "aceptada", athlete_id: athleteId, updated_at: new Date().toISOString() };
       const [result] = await sql`
         WITH accepted_request AS (
@@ -711,22 +713,39 @@ return async function handler(req, res) {
           FROM accepted_request WHERE ${!existingAthlete}
           ON CONFLICT (key) DO UPDATE SET value = app_data.value || EXCLUDED.value, updated_at = NOW()
         ), parent AS (
-          INSERT INTO parent_accounts (email, full_name, status)
-          SELECT ${normalizedEmail}, ${request.representative_name || "Representante"}, 'pendiente'
+          INSERT INTO parent_accounts (email, full_name, status, activation_code_hash, activation_expires_at)
+          SELECT ${normalizedEmail}, ${request.representative_name || "Representante"}, 'activo',
+            ${activationHash}, NOW() + INTERVAL '48 hours'
           FROM accepted_request WHERE TRUE
-          ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-          RETURNING id, status
+          ON CONFLICT (email) DO UPDATE SET
+            status = CASE WHEN parent_accounts.password_hash IS NULL AND parent_accounts.status <> 'desactivado'
+              THEN EXCLUDED.status ELSE parent_accounts.status END,
+            activation_code_hash = CASE WHEN parent_accounts.password_hash IS NULL AND parent_accounts.status <> 'desactivado'
+              THEN EXCLUDED.activation_code_hash ELSE parent_accounts.activation_code_hash END,
+            activation_expires_at = CASE WHEN parent_accounts.password_hash IS NULL AND parent_accounts.status <> 'desactivado'
+              THEN EXCLUDED.activation_expires_at ELSE parent_accounts.activation_expires_at END,
+            updated_at = NOW()
+          RETURNING id, status, activation_code_hash
         ), athlete_link AS (
           INSERT INTO parent_athletes (parent_id, athlete_id, sede_id)
           SELECT id, ${athleteId}, ${staffSession.sede_id} FROM parent
           ON CONFLICT DO NOTHING
         )
-        SELECT status FROM parent
+        SELECT status, COALESCE(activation_code_hash = ${activationHash}, false) AS first_access,
+          (SELECT nombre FROM sedes WHERE id = ${staffSession.sede_id}) AS branch
+        FROM parent
       `;
       if (!result) return res.status(409).json({ error: "La solicitud ya fue procesada." });
+      const portalUrl = new URL("https://deportivo-italia-academy.vercel.app/portal-padres");
+      if (result.first_access) portalUrl.hash = new URLSearchParams({ primer_acceso: activationToken });
+      const emailSent = await notifyReceipt({
+        kind: "registration_accepted", email: normalizedEmail, athlete: request.athlete_name,
+        branch: result.branch || staffSession.sede_id, category: accepted.category, reference: request.id,
+        portalUrl: result.status === "activo" ? portalUrl.href : undefined, firstAccess: result.first_access
+      });
       return res.status(200).json({
         success: true, status: "aceptada", athlete_id: athleteId,
-        parent_status: result.status
+        parent_status: result.status, email_sent: emailSent
       });
     }
 

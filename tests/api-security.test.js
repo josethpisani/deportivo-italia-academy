@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createDataHandler, createDatabaseProvider } from "../api/data.js";
 import { allowRequest } from "../lib/request-security.js";
 import { renderParentGameCalendar, renderParentUpcomingGames } from "../js/portal-records.js";
-import { currentSeasonYear } from "../js/constants.js";
+import { CONTACT_EMAIL, currentSeasonYear } from "../js/constants.js";
+import { sendFormReceipt } from "../lib/form-receipts.js";
 import { apiRequest, testDatabase, PV, BR, parentPV, parentBR, staffCookie, parentCookie, testPassword } from "./helpers/database.js";
 
 let fixture;
@@ -352,15 +353,24 @@ test("registration attachments, acceptance, first activation and document downlo
   });
   const acceptance = { key: "registration_admin", action: "accept", request_id: id };
   assert.equal((await post({ ...acceptance, category: "U4" })).code, 400);
-  const accepted = await post({ ...acceptance, category: "U14" });
+  const accepted = await apiRequest(handler, {
+    method: "POST", body: { ...acceptance, category: "U14" }, cookie: staffCookie()
+  });
   assert.equal(accepted.code, 200);
+  assert.equal(accepted.body.email_sent, true);
+  assert.equal(accepted.body.parent_status, "activo");
+  assert.equal(receipt.kind, "registration_accepted");
+  assert.equal(receipt.email, value.email);
+  assert.equal(receipt.category, "U14");
+  const portal = new URL(receipt.portalUrl);
+  assert.equal(portal.pathname, "/portal-padres");
+  const activationCode = new URLSearchParams(portal.hash.slice(1)).get("primer_acceso");
+  assert.match(activationCode, /^[a-f0-9]{64}$/);
   assert.equal((await post({ key: "registration_admin", action: "accept", request_id: id })).code, 409);
   const list = (await request({ query: { key: "parent_admin" }, cookie: staffCookie() })).body;
   const parent = list.find(p => p.email === value.email);
   assert.equal(parent.links.length, 1);
-  const activation = await post({ key: "parent_admin", action: "enable_first_access", id: parent.id });
-  assert.equal(activation.code, 200);
-  const credentials = { key: "portal", action: "activate", email: value.email, activation_code: activation.body.activation_token, password: testPassword };
+  const credentials = { key: "portal", action: "activate", email: value.email, activation_code: activationCode, password: testPassword };
   assert.equal((await post(credentials, "")).code, 200);
   assert.equal((await post(credentials, "")).code, 401);
   const login = await post({ key: "portal", action: "login", email: value.email, password: testPassword }, "");
@@ -382,6 +392,38 @@ test("registration attachments, acceptance, first activation and document downlo
     assert.equal((await request({ query: { ...query, sede_id: PV }, cookie: staffCookie(BR) })).code, 404);
   }
   assert.equal((await request({ method: "POST", query: { key: "registration_upload" }, body: registrationUpload(value, 2_000_001).body })).code, 400);
+});
+
+test("form receipts send blind copies while first access goes only to the representative", async () => {
+  const previous = process.env.FORM_SMTP_APP_PASSWORD;
+  process.env.FORM_SMTP_APP_PASSWORD = "test-only";
+  try {
+    const results = [];
+    const transport = () => ({
+      sendMail: async message => {
+        results.push(message);
+        return { accepted: [message.to.address, ...(message.bcc || [])] };
+      }
+    });
+    const data = { email: "parent@example.invalid", athlete: "Atleta de prueba", category: "U12", branch: "Brisas", reference: "PRUEBA" };
+    assert.equal(await sendFormReceipt({ ...data, kind: "trial", date: "2026-12-07", time: "17:00" }, transport), true);
+    assert.equal(await sendFormReceipt({ ...data, kind: "registration" }, transport), true);
+    const portalUrl = "https://deportivo-italia-academy.vercel.app/portal-padres#primer_acceso=prueba";
+    assert.equal(await sendFormReceipt({ ...data, kind: "registration_accepted", firstAccess: true, portalUrl }, transport), true);
+    for (const message of results.slice(0, 2)) {
+      assert.equal(message.to.address, data.email);
+      assert.deepEqual(message.bcc, [CONTACT_EMAIL, "deportivoitaliaacademypty@gmail.com"]);
+    }
+    assert.equal(results[2].to.address, data.email);
+    assert.equal(results[2].bcc, undefined);
+    assert.ok(results[2].text.includes(portalUrl));
+    assert.ok(results[2].html.includes(portalUrl));
+    assert.equal(await sendFormReceipt({ ...data, kind: "registration", email: CONTACT_EMAIL }, transport), true);
+    assert.deepEqual(results[3].bcc, ["deportivoitaliaacademypty@gmail.com"]);
+  } finally {
+    if (previous === undefined) delete process.env.FORM_SMTP_APP_PASSWORD;
+    else process.env.FORM_SMTP_APP_PASSWORD = previous;
+  }
 });
 
 test("signed-in administrators can download only the synthetic identity documents from their branch", async () => {
